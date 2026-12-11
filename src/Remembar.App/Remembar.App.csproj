@@ -14,7 +14,7 @@
     <RootNamespace>Remembar.App</RootNamespace>
     <AssemblyName>remembar</AssemblyName>
     <Product>Remembar</Product>
-    <Version>0.3.1</Version>
+    <Version>0.3.2</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- Generated from remembar.svg by tools/IconGen. -->
     <ApplicationIcon>Assets\icon.ico</ApplicationIcon>

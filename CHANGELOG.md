@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2
+
+- **A pencil at the foot of the strip** opens the Remembar window with your most pressing to-do open in the editor.
+  The counters above it still open quick add.
+
 ## 0.3.1
 
 - **The strip's counters have icons**: an alarm clock for overdue, a calendar for coming up, an inbox for later. Each

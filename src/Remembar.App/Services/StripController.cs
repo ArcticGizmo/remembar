@@ -70,6 +70,7 @@ internal sealed class StripController : IDisposable
             _strip = new StripWindow();
             _strip.Clicked += () => { DismissCard(); OpenPalette(); };
             _strip.DragStarted += SuspendCard;
+            _strip.EditRequested += OpenEditor;
             _strip.MenuRequested += ShowMenu;
             _strip.Dropped += OnDropped;
             _strip.Opened += (_, _) =>
@@ -183,6 +184,16 @@ internal sealed class StripController : IDisposable
     {
         _cardWanted = false;
         _card?.Hide();
+    }
+
+    /// <summary>The pencil: the Remembar window with the most pressing outstanding item open in the editor (or just
+    /// the list, when nothing is outstanding).</summary>
+    private void OpenEditor()
+    {
+        var s = _shell.Settings;
+        string? top = TodoBuckets.Ordered(_shell.Store.All, DateTime.Now, s.DefaultReminderMinutes, s.AllDayReminderTime)
+            .Select(r => r.Item.Id).FirstOrDefault();
+        _shell.OpenWindow(MainPage.Todos, top);
     }
 
     private void OpenPalette()

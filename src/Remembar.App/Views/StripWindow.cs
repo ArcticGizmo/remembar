@@ -12,7 +12,8 @@ namespace Remembar.App.Views;
 /// <summary>
 /// The strip: a narrow pill on a screen edge with three stacked counters, each an icon over a count: overdue (alarm
 /// clock), coming up (calendar) and later (inbox), the same icons as the bucket headings in the palette and the list.
-/// A click opens the quick-add palette beside it, a right-click opens its menu, and a drag moves it (along its edge,
+/// A click on the counters opens the quick-add palette beside it; the pencil at the foot opens the Remembar window with
+/// the most pressing item in the editor. A right-click opens its menu, and a drag (from anywhere on it) moves it (along its edge,
 /// onto the other edge, or onto another monitor). It never takes focus and shows on every virtual desktop (a
 /// no-activate tool window; see <see cref="Remembar.Platform.IWindowChrome"/>). <see cref="Services.StripController"/>
 /// places it.
@@ -22,7 +23,8 @@ internal sealed class StripWindow : Window
     public const double WidthDip = 34;
     private const double RowHeight = 40;
     private const double Pad = 6;
-    public const double HeightDip = Pad * 2 + RowHeight * 3;
+    private const double EditHeight = 30;
+    public const double HeightDip = Pad * 2 + RowHeight * 3 + 1 + EditHeight; // + the divider above the pencil
     private const int DragThresholdPx = 4;
 
     private static readonly TodoBucket[] Order = [TodoBucket.Overdue, TodoBucket.Upcoming, TodoBucket.Other];
@@ -30,11 +32,15 @@ internal sealed class StripWindow : Window
     private readonly Border _frame;
     private readonly (Border Row, PathIcon Icon, Border Pill, TextBlock Count)[] _rows = new (Border, PathIcon, Border, TextBlock)[3];
 
-    private bool _pressed, _dragging;
+    private readonly Border _edit;
+    private bool _pressed, _dragging, _pressedOnEdit;
     private PixelPoint _pressScreen, _pressWindow;
 
     /// <summary>A left click that wasn't a drag.</summary>
     public event Action? Clicked;
+
+    /// <summary>A click (not a drag) on the pencil at the foot.</summary>
+    public event Action? EditRequested;
 
     /// <summary>A right click, with the control to anchor a menu to.</summary>
     public event Action<Control>? MenuRequested;
@@ -95,6 +101,20 @@ internal sealed class StripWindow : Window
             stack.Children.Add(row);
         }
 
+        stack.Children.Add(new Border { Height = 1, Margin = new Thickness(7, 0), Background = Ui.Brush(ThemeTokens.Separator) });
+        _edit = new Border
+        {
+            Height = EditHeight,
+            Margin = new Thickness(4, 0),
+            CornerRadius = new CornerRadius(6),
+            Background = Brushes.Transparent,
+            Child = Ui.Icon(Icons.Edit, 14, ThemeTokens.TextMuted),
+        };
+        ToolTip.SetTip(_edit, "Open Remembar to edit your to-dos");
+        _edit.PointerEntered += (_, _) => _edit.Background = Ui.Brush(ThemeTokens.SurfaceRaisedHover);
+        _edit.PointerExited += (_, _) => _edit.Background = Brushes.Transparent;
+        stack.Children.Add(_edit);
+
         _frame = new Border
         {
             Background = Ui.Brush(ThemeTokens.Overlay),
@@ -152,6 +172,7 @@ internal sealed class StripWindow : Window
         if (!props.IsLeftButtonPressed) return;
         _pressed = true;
         _dragging = false;
+        _pressedOnEdit = _edit.IsPointerOver;
         _pressScreen = this.PointToScreen(e.GetPosition(this));
         _pressWindow = Position;
         e.Pointer.Capture(_frame);
@@ -183,6 +204,7 @@ internal sealed class StripWindow : Window
             _dragging = false;
             Dropped?.Invoke(this.PointToScreen(e.GetPosition(this)), Position.Y);
         }
+        else if (_pressedOnEdit) EditRequested?.Invoke();
         else Clicked?.Invoke();
     }
 }
