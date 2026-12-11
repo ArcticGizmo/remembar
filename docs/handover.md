@@ -155,7 +155,9 @@ These were built and render headless, but only the user can confirm them:
    - perch's `UpdateService` with `InstallChannel` (don't self-update a portable copy) and
      `NativeBuild` (offer an emulated x64 install the switch to ARM64).
    - A "Check for updates" tray item, and status on Settings → About.
-4. Then **M6, the perch integration:** a perch-side plan mirroring `perch/docs/sprig-integration-plan.md`.
+4. **Claude sessions on a task:** planned in `docs/claude-sessions-plan.md` (link, start and open sessions from a
+   task across config dirs and accounts; terminal, perch or Desktop; two small perch changes).
+5. Then **M6, the perch integration:** a perch-side plan mirroring `perch/docs/sprig-integration-plan.md`.
 
 ## Open ideas, not committed to
 
