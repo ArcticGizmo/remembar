@@ -44,6 +44,32 @@ internal static class HeadlessRenderer
         palette.PoseForRender("renew rego on the 14th", selected: -1);
         Capture(palette, outDir, "palette_typing_allday.png");
 
+        // Page transitions, run for real: a burst of navigation mid-slide (the same tab instance leaving one presenter
+        // as it enters the other) must not throw, and must settle on the last page.
+        var animated = new MainWindow(shell);
+        animated.Show();
+        string someId = shell.Store.All.First(t => !t.Completed).Id;
+        animated.OpenTask(someId);
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        animated.PoseBack();
+        animated.Navigate(MainPage.Kanban);
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick(3);
+        animated.Navigate(MainPage.Tasks);
+        animated.NewTask();
+        animated.PoseBack();
+        animated.Navigate(MainPage.Kanban, someId);
+        Dispatcher.UIThread.RunJobs();
+        // Animations run on the clock, so let real time pass (more than the slide's 220 ms) between frames.
+        for (int i = 0; i < 25; i++)
+        {
+            Thread.Sleep(20);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+        }
+        Capture(animated, outDir, "main_nav_settled.png");
+        animated.Close();
+        MainWindow.Animate = false; // every capture below is of a page at rest
+
         // The main window: the list, the list with completed, a task open, a new task, settings
         var main = new MainWindow(shell);
         main.Show();
@@ -53,6 +79,8 @@ internal static class HeadlessRenderer
         main.Tasks.PoseShowDone(false);
         main.PoseSearch("flights"); // done a week ago: off the board, but search still finds it
         Capture(main, outDir, "main_tasks_search.png");
+        main.PoseSearch("zzz no such task");
+        Capture(main, outDir, "main_tasks_search_none.png");
         main.PoseSearch("");
         main.Navigate(MainPage.Kanban);
         Capture(main, outDir, "main_kanban.png");
@@ -62,6 +90,8 @@ internal static class HeadlessRenderer
         Capture(main, outDir, "main_task_timed.png");
         main.Navigate(MainPage.Tasks, shell.Store.All.First(t => t.Title.StartsWith("Renew")).Id);
         Capture(main, outDir, "main_task_custom_reminders.png");
+        main.PoseBack(); // back and forward both lit
+        Capture(main, outDir, "main_task_back.png");
         main.NewTask();
         Capture(main, outDir, "main_task_new.png");
         main.Navigate(MainPage.Settings);

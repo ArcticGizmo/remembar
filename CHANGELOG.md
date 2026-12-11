@@ -25,5 +25,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `remembar watch --json` streams the list, one snapshot per change, for other tools to follow
 - The installer puts `remembar` on your PATH, and the uninstaller takes it back
 - A one-line PowerShell install that picks x64 or ARM64 and checks the download before running it
+- Back and forward in the window, browser style (Alt+Left/Right and the mouse's side buttons work too)
+- Pages slide in the direction you went, so you can tell you've moved
+- A search in force lights up, so a filter can't hide your tasks unnoticed
+- "+ New task" is the one way in on the Tasks page (the inline box retired), and it's blue now
+- The window's header drops the logo it was repeating from the title bar
 
 ---

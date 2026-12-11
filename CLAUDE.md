@@ -19,7 +19,8 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
 - `src/Remembar.App/`: the head (exe **`remembar`**). `Program` (Velopack + single instance + `render`),
   `App.axaml.cs` (tray/hotkey/toast wiring, and the windows' `IAppShell`), `PlatformServices` (composition root),
   `Services/` (`IAppShell`, `MainWindowHost`, `ReminderService`, `StripController`), `Views/` (`QuickAddWindow` the
-  palette, `StripWindow` + `DigestCard` the strip and its start-up summary, `MainWindow` (title bar with tabs) with
+  palette, `StripWindow` + `DigestCard` the strip and its start-up summary, `MainWindow` (title bar with back/forward and
+  tabs; browser-style history via Core `Navigation/History`, pages changing through `SlideFade`) with
   `TasksView` (the list), `KanbanView` (the board, hand-rolled drag) and `SettingsPage`; a task opens full view
   in `ItemEditor` (using `DueField` and `ReminderListEditor`) over whichever tab it came from; and
   `Ui`: token brushes, vector `Icons`, bucket icon/label/colour, shared control shapes), `Notifications/WindowsToastNotifier`, `Rendering/HeadlessRenderer`.
@@ -95,6 +96,9 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
   a `class X : ScrollViewer` gets no template (no scroll presenter: extent 0, the wheel does nothing) unless it
   overrides `protected override Type StyleKeyOverride => typeof(ScrollViewer);`. Prefer composing (a panel that
   *holds* a ScrollViewer). Settings once shipped unscrollable this way; `main_settings_scrolled.png` guards it.
+- **Colour a button or text box's states with a style class, not a local `Background`.** Fluent paints hover,
+  pressed and focus on template parts, which beats a value set on the control, so a locally-blue button turns grey
+  under the mouse. Use `Ui.AccentClass` / `Ui.FilteringClass` / `Ui.FlatClass` (styles in `Ui.MainWindowStyles`).
 - **In .NET custom date formats `t` is the AM/PM letter, not the time.** Use the culture's `ShortTimePattern` (see
   `ItemEditor.Stamp`).
 

@@ -109,6 +109,9 @@ These were built and render headless, but only the user can confirm them:
   a Release one to the installed tray. An installed 0.5.0 predates the pipe, so a Release CLI reports "isn't running".
 - **`remembar open`** bringing the window forward (the CLI hands on its foreground right first).
 - **The PATH entry** after a real install, and its removal on uninstall.
+- **Page transitions and history:** the slide's feel at real frame rates (220 ms in, 140 ms out, 36 px), and the
+  mouse's side buttons for back/forward. The headless render runs a burst of navigation with transitions on
+  (`main_nav_settled.png`) to prove a mid-slide navigation neither throws nor leaves a page half-drawn.
 - **NativeAOT linking:** this machine has no C++ build tools, so `publish.bat` falls back to a single-file
   `remembar.com`. ILC compiles it with no AOT warnings; CI's ARM64 leg and `release.yml` do the real link.
 

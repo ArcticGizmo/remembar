@@ -12,17 +12,15 @@ using Remembar.Todos;
 namespace Remembar.App.Views;
 
 /// <summary>
-/// The Tasks tab: a quick-add box, then the outstanding tasks (Doing first, then Overdue / Coming up / Later), and,
-/// with "Show done" on or while searching, the done ones underneath. Clicking a task opens it (the window shows the
-/// editor full view).
+/// The Tasks tab: the outstanding tasks (Doing first, then Overdue / Coming up / Later), and, with "Show done" on or
+/// while searching, the done ones underneath. Clicking a task opens it (the window shows the editor full view); new
+/// tasks come from the title bar's "+ New task" or quick add (Alt+Shift+R).
 /// </summary>
 internal sealed class TasksView : DockPanel
 {
     private readonly IAppShell _shell;
     private readonly Action<string> _open;
     private readonly StackPanel _list = new() { Margin = new Thickness(0, 4, 0, 16) };
-    private readonly TextBox _add;
-    private readonly TextBlock _addHint;
     private readonly CheckBox _showDone;
     private string _query = "";
     private string? _highlight;
@@ -34,19 +32,10 @@ internal sealed class TasksView : DockPanel
         MaxWidth = 820;
         Margin = new Thickness(24, 0);
 
-        _add = new TextBox { PlaceholderText = "Add a task: “send invoice friday”, “call Bob tomorrow 3pm”" };
-        _add.TextChanged += (_, _) => UpdateHint();
-        _add.KeyDown += (_, e) => { if (e.Key == Key.Enter) { AddFromBox(); e.Handled = true; } };
-        _addHint = Ui.Muted("", 11.5);
-        _addHint.Margin = new Thickness(2, 4, 0, 0);
-
         // Done tasks live in the same list, hidden by default (search finds them regardless).
-        _showDone = new CheckBox { Content = "Show done", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
+        _showDone = new CheckBox { Content = "Show done", VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
         _showDone.IsCheckedChanged += (_, _) => Rebuild();
-
-        var addRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { _add, _showDone } };
-        Grid.SetColumn(_showDone, 1);
-        var top = new StackPanel { Margin = new Thickness(0, 16, 0, 4), Children = { addRow, _addHint } };
+        var top = new Border { Margin = new Thickness(0, 10, 0, 0), Child = _showDone };
         SetDock(top, Dock.Top);
         Children.Add(top);
         Children.Add(new ScrollViewer
@@ -82,8 +71,6 @@ internal sealed class TasksView : DockPanel
 
     public void Refresh() => Rebuild();
 
-    public void FocusAdd() => _add.Focus();
-
     /// <summary>Headless render only: flips "Show done".</summary>
     internal void PoseShowDone(bool show) => _showDone.IsChecked = show;
 
@@ -103,7 +90,7 @@ internal sealed class TasksView : DockPanel
         {
             string message = searching ? (done.Count > 0 ? "Nothing outstanding matches." : $"Nothing matches “{_query}”.")
                 : done.Count > 0 ? "Nothing outstanding."
-                : "Nothing outstanding. Add a task above, or press + New task.";
+                : "Nothing outstanding. Press + New task (Ctrl+N), or Alt+Shift+R from anywhere.";
             TextBlock empty = Ui.Muted(message);
             empty.Margin = new Thickness(4, 12);
             _list.Children.Add(empty);
@@ -209,29 +196,5 @@ internal sealed class TasksView : DockPanel
         row.PointerExited += (_, _) => { if (!highlighted) row.Background = Brushes.Transparent; };
         row.PointerPressed += (_, e) => { if (e.GetCurrentPoint(row).Properties.IsLeftButtonPressed) _open(id); };
         return row;
-    }
-
-    // ── Quick add ─────────────────────────────────────────────────────────────────────────────────────────
-
-    private void UpdateHint()
-    {
-        string text = _add.Text ?? "";
-        DueParse? parse = string.IsNullOrWhiteSpace(text) ? null : DueParser.Parse(text, DateTime.Now, CultureInfo.CurrentCulture);
-        _addHint.Text = parse?.Due is { } due
-            ? "Due " + DueFormat.Due(due.Date, due.Time, DateOnly.FromDateTime(DateTime.Now), CultureInfo.CurrentCulture)
-              + (due.Time is null ? " · all day" : "") + "   ·   Enter to add"
-            : string.IsNullOrWhiteSpace(text) ? "" : "No due date   ·   Enter to add";
-    }
-
-    private void AddFromBox()
-    {
-        string text = (_add.Text ?? "").Trim();
-        if (text.Length == 0) return;
-        DueParse parse = DueParser.Parse(text, DateTime.Now, CultureInfo.CurrentCulture);
-        (string title, ParsedDue? due) = parse.Title.Length == 0 ? (text, null) : (parse.Title, parse.Due);
-        _highlight = _shell.Store.Add(title, due?.Date, due?.Time).Id; // Changed rebuilds with it highlighted
-        _add.Text = "";
-        Rebuild();
-        _add.Focus(); // ready for the next one
     }
 }

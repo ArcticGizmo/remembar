@@ -5,29 +5,41 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
-using Avalonia.Platform;
 using Remembar.App.Services;
+using Remembar.Navigation;
 
 namespace Remembar.App.Views;
 
 /// <summary>
-/// The Remembar window: a slim title bar (the mark, the Tasks and Kanban tabs, search, "+ New task", and the gear for
-/// Settings at the right, ochre's layout) over the active view. A task opens full view over whichever tab you were on,
-/// and its back link returns there. One window per virtual desktop (see <see cref="MainWindowHost"/>), every instance
-/// sharing the one store.
+/// The Remembar window: a slim title bar (back and forward, the Tasks and Kanban tabs, then search, "+ New task" and
+/// the gear for Settings at the right, ochre's layout) over the active view. A task opens full view over whichever tab
+/// you were on. Back and forward walk the places you've been, as a browser does, and pages slide to show which way you
+/// went. One window per virtual desktop (see <see cref="MainWindowHost"/>), every instance sharing the one store.
 /// </summary>
-/// <remarks>Keys: Ctrl+N new task, Ctrl+F search, Ctrl+, settings, Esc from a task back to its tab (or clears search).</remarks>
+/// <remarks>Keys: Ctrl+N new task, Ctrl+F search, Ctrl+, settings, Alt+Left / Alt+Right (and the mouse's back and
+/// forward buttons) back and forward, Esc from a task back to its tab (or clears search).</remarks>
 internal sealed class MainWindow : Window
 {
+    /// <summary>Page transitions on; the headless renderer turns them off so a capture never lands mid-slide.</summary>
+    internal static bool Animate { get; set; } = true;
+
+    /// <summary>Somewhere the window can be: a tab, or a task over a tab. A draft (New task) is never a place: back from
+    /// one simply leaves it, and once created it becomes its task's place.</summary>
+    private sealed record Place(MainPage Page, string? ItemId = null);
+
     private readonly IAppShell _shell;
-    private readonly ContentControl _view = new();
+    private readonly TransitioningContentControl _view = new();
     private readonly TasksView _tasks;
     private readonly KanbanView _board;
     private readonly Dictionary<MainPage, Border> _tabs = [];
     private readonly TextBlock _taskCount;
     private readonly TextBox _search;
+    private readonly PathIcon _searchIcon;
+    private readonly Button _clearSearch;
     private readonly Button _gear;
+    private readonly Button _backButton;
+    private readonly Button _forwardButton;
+    private readonly History<Place> _history = new();
     private MainPage _current = (MainPage)(-1);
     private ItemEditor? _editor;
 
@@ -42,37 +54,46 @@ internal sealed class MainWindow : Window
         MinHeight = 420;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = Ui.Brush(ThemeTokens.Surface);
+        Styles.AddRange(Ui.MainWindowStyles());
+        _view.PageTransition = Animate ? new SlideFade() : null;
+        _view.ClipToBounds = true; // a sliding page stays inside the window
 
         _tasks = new TasksView(shell, OpenTask);
         _board = new KanbanView(shell, OpenTask);
         _taskCount = new TextBlock { FontSize = 12, Foreground = Ui.Brush(ThemeTokens.TextMuted), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
 
-        var brand = new StackPanel
+        // The window's own title bar already carries the name and mark, so this bar starts with navigation.
+        _backButton = Ui.IconButton(Icons.Back, "Back (Alt+Left)", GoBack, 16);
+        _forwardButton = Ui.IconButton(Icons.Forward, "Forward (Alt+Right)", GoForward, 16);
+        _backButton.Classes.Add(Ui.FlatClass);
+        _forwardButton.Classes.Add(Ui.FlatClass);
+        var nav = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 8,
+            Spacing = 2,
             VerticalAlignment = VerticalAlignment.Center,
-            Children =
-            {
-                new Image { Source = new Bitmap(AssetLoader.Open(new Uri("avares://remembar/Assets/icon.png"))), Width = 18, Height = 18 },
-                new TextBlock { Text = "Remembar", FontWeight = FontWeight.SemiBold, Foreground = Ui.Brush(ThemeTokens.TextTitle), VerticalAlignment = VerticalAlignment.Center },
-            },
+            Children = { _backButton, _forwardButton },
         };
         var tabs = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 4,
-            Margin = new Thickness(16, 0, 0, 0),
+            Margin = new Thickness(10, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
             Children = { Tab(MainPage.Tasks, "Tasks", _taskCount), Tab(MainPage.Kanban, "Kanban") },
         };
 
+        _searchIcon = Ui.Icon(Icons.Search, 14);
+        _clearSearch = Ui.IconButton(Icons.Close, "Clear search (Esc)", () => _search!.Text = "", 12);
+        _clearSearch.Padding = new Thickness(6, 4);
+        _clearSearch.IsVisible = false;
         _search = new TextBox
         {
             PlaceholderText = "Search tasks (Ctrl+F)",
             Width = 220,
             VerticalAlignment = VerticalAlignment.Center,
-            InnerLeftContent = new Border { Margin = new Thickness(8, 0, 0, 0), Child = Ui.Icon(Icons.Search, 14) },
+            InnerLeftContent = new Border { Margin = new Thickness(8, 0, 0, 0), Child = _searchIcon },
+            InnerRightContent = _clearSearch,
             Padding = new Thickness(6, 5),
         };
         _search.TextChanged += (_, _) => ApplySearch();
@@ -87,9 +108,10 @@ internal sealed class MainWindow : Window
             {
                 Orientation = Orientation.Horizontal,
                 Spacing = 6,
-                Children = { Ui.Icon(Icons.Add, 14, ThemeTokens.TextPrimary), new TextBlock { Text = "New task" } },
+                Children = { Ui.Icon(Icons.Add, 14, ThemeTokens.OnAccent), new TextBlock { Text = "New task", FontWeight = FontWeight.SemiBold } },
             },
         };
+        newTask.Classes.Add(Ui.AccentClass);
         ToolTip.SetTip(newTask, "New task (Ctrl+N)");
         newTask.Click += (_, _) => NewTask();
 
@@ -99,7 +121,7 @@ internal sealed class MainWindow : Window
         var bar = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto,Auto,Auto"),
-            Children = { brand, tabs, _search, newTask, _gear },
+            Children = { nav, tabs, _search, newTask, _gear },
         };
         Grid.SetColumn(tabs, 1);
         Grid.SetColumn(_search, 3);
@@ -107,7 +129,7 @@ internal sealed class MainWindow : Window
         Grid.SetColumn(_gear, 5);
         var titleBar = new Border
         {
-            Padding = new Thickness(14, 8, 10, 8),
+            Padding = new Thickness(8, 8, 10, 8),
             BorderBrush = Ui.Brush(ThemeTokens.Separator),
             BorderThickness = new Thickness(0, 0, 0, 1),
             Background = Ui.Brush(ThemeTokens.NavBackground),
@@ -121,6 +143,8 @@ internal sealed class MainWindow : Window
         Content = root;
 
         AddHandler(KeyDownEvent, OnKey, RoutingStrategies.Tunnel);
+        // The mouse's own back and forward buttons, wherever the pointer is.
+        AddHandler(PointerPressedEvent, OnPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         _shell.Store.Changed += OnStoreChanged;
         Closed += (_, _) =>
         {
@@ -132,53 +156,132 @@ internal sealed class MainWindow : Window
         Navigate(MainPage.Tasks);
     }
 
-    /// <summary>Shows <paramref name="page"/>; with <paramref name="itemId"/>, opens that task over it.</summary>
+    // ── Navigation ────────────────────────────────────────────────────────────────────────────────────────
+
+    /// <summary>Shows <paramref name="page"/>; with <paramref name="itemId"/>, opens that task over it. A new place in
+    /// the history.</summary>
     public void Navigate(MainPage page, string? itemId = null)
     {
-        _editor = null;
-        if (page != _current)
+        if (page == MainPage.Settings) itemId = null;
+        Visit(new Place(page, itemId));
+    }
+
+    /// <summary>Opens a task full view over the current tab.</summary>
+    public void OpenTask(string id)
+    {
+        if (_shell.Store.Get(id) is null) return;
+        Visit(new Place(TabFor(_current), id));
+    }
+
+    /// <summary>Opens a blank task over the current tab. Not a place in the history until it's created.</summary>
+    public void NewTask()
+    {
+        // Back (or Cancel) from the draft returns to wherever you were, which is still the history's current place.
+        MainPage tab = TabFor(_current);
+        var editor = new ItemEditor(_shell, null, created => FromDraft(tab, created), Label(tab));
+        Show(tab, editor, forward: true);
+    }
+
+    private void FromDraft(MainPage tab, string? created)
+    {
+        if (created is not null)
         {
-            _current = page;
-            foreach ((MainPage p, Border tab) in _tabs) PaintTab(tab, p == page);
-            _gear.Background = page == MainPage.Settings ? Ui.Brush(ThemeTokens.NavItemActiveBg) : Brushes.Transparent;
+            // The draft became a task: it joins the trail as a place you've been, so back from the list reaches it.
+            _history.Visit(new Place(tab, created));
+            Visit(new Place(tab), forward: false);
+            if (tab == MainPage.Tasks) _tasks.Highlight(created);
         }
-        _view.Content = page switch
+        else ShowPlace(_history.Current ?? new Place(tab), forward: false);
+    }
+
+    private void GoBack()
+    {
+        // Back from a draft leaves it, landing where it was opened from.
+        if (_editor is { IsDraft: true })
+        {
+            ShowPlace(_history.Current ?? new Place(_current), forward: false);
+            return;
+        }
+        if (_history.Back(Exists) is { } place) ShowPlace(place, forward: false);
+    }
+
+    private void GoForward()
+    {
+        if (_history.Forward(Exists) is { } place) ShowPlace(place, forward: true);
+    }
+
+    private void Visit(Place place, bool? forward = null)
+    {
+        Place? from = _editor is { IsDraft: true } ? null : _history.Current;
+        bool sameAsShown = from == place && _editor is not { IsDraft: true };
+        _history.Visit(place);
+        if (sameAsShown && place.Page != MainPage.Settings) { UpdateNavButtons(); return; }
+        ShowPlace(place, forward ?? IsForward(from, place));
+    }
+
+    // Deeper (a task over a tab) is forward, and so is a tab to the right; the way back is the reverse.
+    private static bool IsForward(Place? from, Place to)
+    {
+        if (from is null) return true;
+        int depth(Place p) => p.ItemId is null ? 0 : 1;
+        if (depth(to) != depth(from)) return depth(to) > depth(from);
+        return (int)to.Page >= (int)from.Page;
+    }
+
+    private void ShowPlace(Place place, bool forward)
+    {
+        string? leaving = _editor?.ItemId;
+        if (place.ItemId is { } id && _shell.Store.Get(id) is { } item)
+        {
+            var editor = new ItemEditor(_shell, item, _ => Visit(new Place(place.Page), forward: false), Label(place.Page));
+            Show(place.Page, editor, forward);
+            return;
+        }
+        Show(place.Page, place.Page switch
         {
             MainPage.Kanban => _board,
             // Settings is rebuilt on each visit, so it shows the current settings (another window may have changed them).
             MainPage.Settings => new SettingsPage(_shell),
             _ => _tasks,
-        };
-        if (itemId is not null && page != MainPage.Settings) OpenTask(itemId);
+        }, forward);
+        if (place.Page == MainPage.Tasks && leaving is not null) _tasks.Highlight(leaving); // the task you came back from
     }
 
-    /// <summary>Opens a task full view over the current tab; its back link (or Esc) returns to the tab.</summary>
-    public void OpenTask(string id)
+    private void Show(MainPage tab, Control content, bool forward)
     {
-        if (_shell.Store.Get(id) is not { } item) return;
-        if (_current == MainPage.Settings) Navigate(MainPage.Tasks);
-        MainPage from = _current;
-        ShowEditor(new ItemEditor(_shell, item, () => BackFromEditor(from, id)));
+        _editor = content as ItemEditor;
+        if (tab != _current)
+        {
+            _current = tab;
+            foreach ((MainPage p, Border t) in _tabs) PaintTab(t, p == tab);
+            _gear.Background = tab == MainPage.Settings ? Ui.Brush(ThemeTokens.NavItemActiveBg) : Brushes.Transparent;
+        }
+        _view.IsTransitionReversed = !forward;
+        _view.Content = content;
+        UpdateNavButtons();
     }
 
-    /// <summary>Opens a blank task over the current tab.</summary>
-    public void NewTask()
+    private bool Exists(Place p) => p.ItemId is null || _shell.Store.Get(p.ItemId) is not null;
+
+    private static MainPage TabFor(MainPage page) => page == MainPage.Settings ? MainPage.Tasks : page;
+
+    private static string Label(MainPage page) => page == MainPage.Kanban ? "Kanban" : "Tasks";
+
+    private void UpdateNavButtons()
     {
-        if (_current == MainPage.Settings) Navigate(MainPage.Tasks);
-        MainPage from = _current;
-        ShowEditor(new ItemEditor(_shell, null, () => BackFromEditor(from, null)));
+        bool back = _editor is { IsDraft: true } || _history.CanGoBack(Exists);
+        bool forward = _history.CanGoForward(Exists);
+        _backButton.IsEnabled = back;
+        _backButton.Opacity = back ? 1 : 0.35;
+        _forwardButton.IsEnabled = forward;
+        _forwardButton.Opacity = forward ? 1 : 0.35;
     }
 
-    private void ShowEditor(ItemEditor editor)
+    private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        _editor = editor;
-        _view.Content = editor;
-    }
-
-    private void BackFromEditor(MainPage page, string? cameFrom)
-    {
-        Navigate(page);
-        if (page == MainPage.Tasks) _tasks.Highlight(cameFrom);
+        PointerUpdateKind kind = e.GetCurrentPoint(this).Properties.PointerUpdateKind;
+        if (kind == PointerUpdateKind.XButton1Pressed) { GoBack(); e.Handled = true; }
+        else if (kind == PointerUpdateKind.XButton2Pressed) { GoForward(); e.Handled = true; }
     }
 
     /// <summary>The reminder tick: buckets, due labels and the board's two-day Done window depend on the clock.</summary>
@@ -196,9 +299,17 @@ internal sealed class MainWindow : Window
     /// <summary>Headless render only: types into the search box.</summary>
     internal void PoseSearch(string text) => _search.Text = text;
 
+    /// <summary>Headless render only: steps back, as the back button does.</summary>
+    internal void PoseBack() => GoBack();
+
     private void ApplySearch()
     {
         string q = _search.Text ?? "";
+        bool filtering = q.Trim().Length > 0;
+        _search.Classes.Set(Ui.FilteringClass, filtering);
+        _searchIcon.Foreground = Ui.Brush(filtering ? ThemeTokens.OnAccent : ThemeTokens.TextMuted);
+        if (_clearSearch.Content is PathIcon x) x.Foreground = Ui.Brush(filtering ? ThemeTokens.OnAccent : ThemeTokens.TextMuted);
+        _clearSearch.IsVisible = q.Length > 0;
         _tasks.SetQuery(q);
         _board.SetQuery(q);
         if (_editor is not null) Navigate(_current); // searching from inside a task returns to its tab to show results
@@ -209,6 +320,7 @@ internal sealed class MainWindow : Window
         UpdateCount();
         // The open task was deleted elsewhere (another window, quick add): nothing left to edit.
         if (_editor?.ItemId is { } id && _shell.Store.Get(id) is null) Navigate(_current);
+        else UpdateNavButtons(); // a deleted task drops out of the trail
     }
 
     private void OnKey(object? sender, KeyEventArgs e)
@@ -217,6 +329,8 @@ internal sealed class MainWindow : Window
         if (ctrl && e.Key == Key.N) { NewTask(); e.Handled = true; }
         else if (ctrl && e.Key == Key.F) { _search.Focus(); _search.SelectAll(); e.Handled = true; }
         else if (ctrl && e.Key == Key.OemComma) { Navigate(MainPage.Settings); e.Handled = true; }
+        else if (e.KeyModifiers == KeyModifiers.Alt && e.Key == Key.Left) { GoBack(); e.Handled = true; }
+        else if (e.KeyModifiers == KeyModifiers.Alt && e.Key == Key.Right) { GoForward(); e.Handled = true; }
         else if (e.Key == Key.Escape)
         {
             if (_editor is not null) { _editor.Leave(); e.Handled = true; }

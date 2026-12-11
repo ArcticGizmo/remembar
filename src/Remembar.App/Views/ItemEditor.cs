@@ -26,14 +26,18 @@ internal sealed class ItemEditor : Border
     private readonly IAppShell _shell;
     private readonly TodoItem _item;
     private readonly bool _draft;
-    private readonly Action _back;
+    private readonly Action<string?> _back;
+    private readonly string _backLabel;
     private readonly TextBox _title;
     private readonly ContentControl _header = new();
     private readonly StackPanel _stage = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
 
     /// <summary>Edits <paramref name="item"/>, or (null) a new task that's created when you press Create.</summary>
-    public ItemEditor(IAppShell shell, TodoItem? item, Action back)
+    /// <param name="back">Returns to the tab; given the new task's id when a draft was created, else null.</param>
+    /// <param name="backLabel">The tab the back link names ("Tasks", "Kanban").</param>
+    public ItemEditor(IAppShell shell, TodoItem? item, Action<string?> back, string backLabel = "Tasks")
     {
+        _backLabel = backLabel;
         _shell = shell;
         _draft = item is null;
         _item = item ?? new TodoItem();
@@ -120,25 +124,25 @@ internal sealed class ItemEditor : Border
                 Children =
                 {
                     Ui.Icon(Icons.Back, 14, ThemeTokens.TextMuted),
-                    new TextBlock { Text = "Tasks", Foreground = Ui.Brush(ThemeTokens.TextMuted), VerticalAlignment = VerticalAlignment.Center },
+                    new TextBlock { Text = _backLabel, Foreground = Ui.Brush(ThemeTokens.TextMuted), VerticalAlignment = VerticalAlignment.Center },
                 },
             },
         };
-        ToolTip.SetTip(back, "Back to the list (Esc)");
+        ToolTip.SetTip(back, $"Back to {_backLabel} (Esc)");
         back.Click += (_, _) => Leave();
 
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
         if (_draft)
         {
-            actions.Children.Add(Ui.TextButton("Cancel", _back));
+            actions.Children.Add(Ui.TextButton("Cancel", () => _back(null)));
             actions.Children.Add(Ui.TextButton("Create task", Create, accent: true));
         }
         else
         {
             actions.Children.Add(_item.Completed
-                ? Ui.TextButton("Reopen", () => { _shell.Store.SetCompleted(_item.Id, false); _back(); })
-                : Ui.TextButton("Mark done", () => { _shell.Store.SetCompleted(_item.Id, true); _shell.ItemGone(_item.Id); _back(); }, accent: true));
-            actions.Children.Add(Ui.TextButton("Delete", () => { _shell.Store.Delete(_item.Id); _shell.ItemGone(_item.Id); _back(); }, danger: true));
+                ? Ui.TextButton("Reopen", () => { _shell.Store.SetCompleted(_item.Id, false); _back(null); })
+                : Ui.TextButton("Mark done", () => { _shell.Store.SetCompleted(_item.Id, true); _shell.ItemGone(_item.Id); _back(null); }, accent: true));
+            actions.Children.Add(Ui.TextButton("Delete", () => { _shell.Store.Delete(_item.Id); _shell.ItemGone(_item.Id); _back(null); }, danger: true));
         }
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(0, 0, 0, 12), Children = { back, actions } };
@@ -149,11 +153,14 @@ internal sealed class ItemEditor : Border
     /// <summary>The task being edited, or null for a draft.</summary>
     public string? ItemId => _draft ? null : _item.Id;
 
+    /// <summary>A new task not yet created.</summary>
+    public bool IsDraft => _draft;
+
     /// <summary>Esc or the back link: commit the title, then return to the list (a draft is simply dropped).</summary>
     public void Leave()
     {
         if (!_draft) CommitTitle();
-        _back();
+        _back(null);
     }
 
     // ── Status: To do / Doing / Done ──────────────────────────────────────────────────────────────────────
@@ -344,7 +351,7 @@ internal sealed class ItemEditor : Border
             t.Stage = _item.Stage;
             t.Waiting = _item.Waiting;
         });
-        _back();
+        _back(created.Id);
     }
 
     /// <summary>"Fri 11 Dec, 3:05 PM": a UTC instant in local time, with the culture's short time.</summary>

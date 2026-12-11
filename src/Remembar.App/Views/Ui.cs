@@ -3,7 +3,9 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Controls.Presenters;
 using Avalonia.Media;
+using Avalonia.Styling;
 
 namespace Remembar.App.Views;
 
@@ -52,17 +54,75 @@ internal static class Ui
             Padding = new Thickness(12, 5),
             Cursor = new Cursor(StandardCursorType.Hand),
         };
-        if (accent)
-        {
-            button.Background = Brush(ThemeTokens.Accent);
-            button.Foreground = Brush(ThemeTokens.OnAccent);
-        }
+        if (accent) button.Classes.Add(AccentClass);
         else if (danger)
         {
             button.Foreground = Brush(ThemeTokens.Danger);
         }
         button.Click += (_, _) => onClick();
         return button;
+    }
+
+    /// <summary>The class that fills a button with the accent colour (see <see cref="MainWindowStyles"/>).</summary>
+    public const string AccentClass = "accent";
+
+    /// <summary>The class on the search box while it holds a query, so a filter in force is hard to miss.</summary>
+    public const string FilteringClass = "filtering";
+
+    /// <summary>The class for an icon button that stays flat when disabled (Fluent would grey a box behind it).</summary>
+    public const string FlatClass = "flat";
+
+    /// <summary>
+    /// The main window's styles: accent buttons, and the search box while it filters. Styles rather than local values,
+    /// because Fluent paints a button's hover and pressed states (and a text box's) on its template parts, which beats
+    /// a colour set on the control itself: an accent button set locally turns grey under the mouse. Window styles sit
+    /// nearer the control than Fluent's, so these win in every state.
+    /// </summary>
+    public static Styles MainWindowStyles()
+    {
+        IBrush accent = Brush(ThemeTokens.Accent), onAccent = Brush(ThemeTokens.OnAccent);
+        Style Presenter(Func<Selector?, Selector> button) => new(x => button(x).Template().OfType<ContentPresenter>().Name("PART_ContentPresenter"))
+        {
+            Setters =
+            {
+                new Setter(ContentPresenter.BackgroundProperty, accent),
+                new Setter(ContentPresenter.ForegroundProperty, onAccent),
+                new Setter(ContentPresenter.BorderBrushProperty, accent),
+            },
+        };
+        Style Field(Func<Selector?, Selector> box) => new(x => box(x).Template().OfType<Border>().Name("PART_BorderElement"))
+        {
+            Setters =
+            {
+                new Setter(Border.BackgroundProperty, accent),
+                new Setter(Border.BorderBrushProperty, accent),
+            },
+        };
+        return
+        [
+            Presenter(x => x.OfType<Button>().Class(AccentClass)),
+            Presenter(x => x.OfType<Button>().Class(AccentClass).Class(":pointerover")),
+            Presenter(x => x.OfType<Button>().Class(AccentClass).Class(":pressed")),
+            new Style(x => x.OfType<Button>().Class(AccentClass).Class(":pointerover")) { Setters = { new Setter(Visual.OpacityProperty, 0.88) } },
+            new Style(x => x.OfType<Button>().Class(AccentClass).Class(":pressed")) { Setters = { new Setter(Visual.OpacityProperty, 0.76) } },
+            new Style(x => x.OfType<TextBox>().Class(FilteringClass))
+            {
+                Setters =
+                {
+                    new Setter(TextBox.ForegroundProperty, onAccent),
+                    new Setter(TextBox.CaretBrushProperty, onAccent),
+                    new Setter(TextBox.FontWeightProperty, FontWeight.SemiBold),
+                },
+            },
+            new Style(x => x.OfType<TextBox>().Class(FilteringClass).Class(":focus")) { Setters = { new Setter(TextBox.ForegroundProperty, onAccent) } },
+            new Style(x => x.OfType<Button>().Class(FlatClass).Class(":disabled").Template().OfType<ContentPresenter>().Name("PART_ContentPresenter"))
+            {
+                Setters = { new Setter(ContentPresenter.BackgroundProperty, Brushes.Transparent) },
+            },
+            Field(x => x.OfType<TextBox>().Class(FilteringClass)),
+            Field(x => x.OfType<TextBox>().Class(FilteringClass).Class(":pointerover")),
+            Field(x => x.OfType<TextBox>().Class(FilteringClass).Class(":focus")),
+        ];
     }
 
     public static TextBlock Heading(string text) => new()
@@ -201,6 +261,7 @@ internal static class Icons
     public const string Waiting = "M6 2v6h.01L6 8.01 10 12l-4 4 .01.01H6V22h12v-5.99h-.01L18 16l-4-4 4-3.99-.01-.01H18V2H6zm10 14.5V20H8v-3.5l4-4 4 4zm-4-5l-4-4V4h8v3.5l-4 4z";
     public const string Search = "M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z";
     public const string Back = "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z";
+    public const string Forward = "M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z";
     public const string Notes = "M3 18h12v-2H3v2zM3 6v2h18V6H3zm0 7h18v-2H3v2z";
     public const string Undo = "M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z";
 }
