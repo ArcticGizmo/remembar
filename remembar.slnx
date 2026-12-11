@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Remembar.Core/Remembar.Core.csproj" />
+    <Project Path="src/Remembar.Platform.Windows/Remembar.Platform.Windows.csproj" />
+    <Project Path="src/Remembar.App/Remembar.App.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Remembar.Tests/Remembar.Tests.csproj" />
+  </Folder>
+</Solution>

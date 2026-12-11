@@ -1,0 +1,83 @@
+using System.Globalization;
+using Remembar.Todos;
+
+namespace Remembar.Parsing;
+
+/// <summary>
+/// Renders due dates for people: the palette chip, list rows and toast bodies. Day/month order and the time
+/// format follow the culture (the Windows locale), the same as the parser's reading of numeric dates.
+/// </summary>
+public static class DueFormat
+{
+    /// <summary>"Today", "Tomorrow", "Yesterday", a weekday name within the coming week, else e.g. "Fri 19 Dec"
+    /// (or "Fri 19 Dec 2027" outside this year). Month/day order follows the culture.</summary>
+    public static string Day(DateOnly date, DateOnly today, CultureInfo culture)
+    {
+        int delta = date.DayNumber - today.DayNumber;
+        if (delta == 0) return "Today";
+        if (delta == 1) return "Tomorrow";
+        if (delta == -1) return "Yesterday";
+        string weekday = culture.DateTimeFormat.GetAbbreviatedDayName(date.DayOfWeek);
+        if (delta is > 1 and < 7) return culture.DateTimeFormat.GetDayName(date.DayOfWeek);
+
+        string month = culture.DateTimeFormat.GetAbbreviatedMonthName(date.Month).TrimEnd('.');
+        string dayMonth = DayFirst(culture) ? $"{date.Day} {month}" : $"{month} {date.Day}";
+        return date.Year == today.Year ? $"{weekday} {dayMonth}" : $"{weekday} {dayMonth} {date.Year}";
+    }
+
+    /// <summary>The culture's short time, e.g. "3:00 pm" or "15:00".</summary>
+    public static string Time(TimeOnly time, CultureInfo culture) =>
+        time.ToString(culture.DateTimeFormat.ShortTimePattern, culture);
+
+    /// <summary>"Today", "Tomorrow 3:00 pm", "Fri 19 Dec": a due date and optional time.</summary>
+    public static string Due(DateOnly date, TimeOnly? time, DateOnly today, CultureInfo culture)
+    {
+        string day = Day(date, today, culture);
+        return time is { } t ? $"{day} {Time(t, culture)}" : day;
+    }
+
+    /// <summary>The due label for an item, or "" when it has none.</summary>
+    public static string Due(TodoItem item, DateOnly today, CultureInfo culture) =>
+        item.DueDate is { } d ? Due(d, item.DueTime, today, culture) : "";
+
+    /// <summary>
+    /// A reminder toast's body line: "Due tomorrow", "Due today at 3:00 pm", "Due in 45 minutes",
+    /// "Overdue: was due Fri 12 Dec".
+    /// </summary>
+    public static string ReminderBody(TodoItem item, DateTime nowLocal, CultureInfo culture)
+    {
+        if (item.DueDate is not { } date) return "Reminder";
+        DateOnly today = DateOnly.FromDateTime(nowLocal);
+
+        if (item.DueTime is { } time)
+        {
+            DateTime due = date.ToDateTime(time);
+            TimeSpan until = due - nowLocal;
+            if (until < TimeSpan.Zero) return $"Overdue: was due {Due(date, time, today, culture).ToLowerFirst()}";
+            if (until < TimeSpan.FromHours(1))
+            {
+                int minutes = Math.Max(1, (int)Math.Round(until.TotalMinutes));
+                return minutes == 1 ? "Due in 1 minute" : $"Due in {minutes} minutes";
+            }
+            return date == today
+                ? $"Due today at {Time(time, culture)}"
+                : $"Due {Day(date, today, culture).ToLowerFirst()} at {Time(time, culture)}";
+        }
+
+        if (date < today) return $"Overdue: was due {Day(date, today, culture).ToLowerFirst()}";
+        return $"Due {Day(date, today, culture).ToLowerFirst()}";
+    }
+
+    /// <summary>Whether the culture writes the day before the month (d/M vs M/d), read off its short date pattern.</summary>
+    public static bool DayFirst(CultureInfo culture)
+    {
+        string pattern = culture.DateTimeFormat.ShortDatePattern;
+        int d = pattern.IndexOf('d');
+        int m = pattern.IndexOf('M');
+        return d >= 0 && (m < 0 || d < m);
+    }
+
+    // "Today" → "today", "Tomorrow" → "tomorrow", but "Fri 19 Dec" and "Friday" keep their capital.
+    private static string ToLowerFirst(this string s) =>
+        s is "Today" or "Tomorrow" or "Yesterday" ? s.ToLowerInvariant() : s;
+}

@@ -1,0 +1,68 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Remembar.Platform;
+using Remembar.Store;
+
+namespace Remembar.Settings;
+
+/// <summary>User settings, persisted as <c>settings.json</c> in the <see cref="StateDirectory"/>.</summary>
+public sealed class AppSettings
+{
+    /// <summary>The reminders an item gets when it doesn't set its own: minutes before its due point.
+    /// Default: one day before (the user works in day scales). Add 0 to also remind at the due point.</summary>
+    public List<int> DefaultReminderMinutes { get; set; } = [24 * 60];
+
+    /// <summary>The time of day an all-day item's reminders count back from (and its "due point").</summary>
+    public TimeOnly AllDayReminderTime { get; set; } = new(9, 0);
+
+    /// <summary>The global chord that opens the quick-add palette.</summary>
+    public HotkeyChord QuickAddHotkey { get; set; } = HotkeyChord.DefaultQuickAdd;
+
+    /// <summary>Show the startup digest notification when the tray starts.</summary>
+    public bool StartupDigest { get; set; } = true;
+
+    /// <summary>The palette id (ArcticGizmo.Avalonia.Palette) the app paints with.</summary>
+    public string Theme { get; set; } = "aurora-dark";
+
+    /// <summary>The version that last ran here, for one-off upgrade behaviour.</summary>
+    public string? LastSeenVersion { get; set; }
+}
+
+/// <summary>Loads and saves <see cref="AppSettings"/>. Best-effort: a missing or corrupt file yields defaults.</summary>
+public sealed class SettingsStore
+{
+    public string Path { get; }
+
+    public SettingsStore() : this(StateDirectory.Combine("settings.json")) { }
+
+    public SettingsStore(string path) => Path = path;
+
+    /// <summary>True when no settings file exists yet, i.e. this is the first run.</summary>
+    public bool IsFirstRun => !File.Exists(Path);
+
+    public AppSettings Load()
+    {
+        try
+        {
+            if (!File.Exists(Path)) return new AppSettings();
+            return JsonSerializer.Deserialize(File.ReadAllText(Path), SettingsJsonContext.Default.AppSettings)
+                   ?? new AppSettings();
+        }
+        catch (Exception ex)
+        {
+            Diagnostics.Swallowed(ex, "SettingsStore.Load");
+            return new AppSettings();
+        }
+    }
+
+    public void Save(AppSettings settings)
+    {
+        try { StateDirectory.WriteAtomic(Path, JsonSerializer.Serialize(settings, SettingsJsonContext.Default.AppSettings)); }
+        catch (Exception ex) { Diagnostics.Swallowed(ex, "SettingsStore.Save"); }
+    }
+}
+
+[JsonSourceGenerationOptions(WriteIndented = true, PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    UseStringEnumConverter = true)]
+[JsonSerializable(typeof(AppSettings))]
+internal sealed partial class SettingsJsonContext : JsonSerializerContext;

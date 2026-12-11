@@ -1,0 +1,89 @@
+﻿namespace Remembar.Platform;
+
+/// <summary>
+/// A process-wide keyboard shortcut registered with the OS, so it fires with no Remembar window focused.
+/// Resolved by the composition root; dispose to unregister.
+/// </summary>
+public interface IGlobalHotkey : IDisposable
+{
+    /// <summary>
+    /// Registers the chord and invokes <paramref name="onPressed"/> whenever it fires, on an arbitrary thread
+    /// (marshal to the UI thread yourself). Returns false if the OS refused it (another app owns the chord).
+    /// Call once per instance.
+    /// </summary>
+    bool Register(HotkeyChord chord, Action onPressed);
+}
+
+/// <summary>
+/// Whether Remembar launches when the user signs in. The OS is the source of truth (on Windows an
+/// <c>HKCU\…\Run</c> value), so this reads and writes it directly instead of mirroring a flag in settings.
+/// </summary>
+public interface IStartupManager
+{
+    bool IsEnabled { get; }
+
+    /// <summary>Best-effort. Only an installed build may enable itself (a build-tree copy must never hijack login).</summary>
+    void SetEnabled(bool enabled);
+}
+
+/// <summary>
+/// Forces a window to the foreground with keyboard focus. A tray process is a background process to Windows,
+/// so a window it summons (the quick-add palette) can't take typing on its own.
+/// </summary>
+public interface IForegroundActivator
+{
+    void ForceForeground(nint hwnd);
+
+    /// <summary>
+    /// Lets another process take the foreground. A second launch (which Windows gave foreground rights,
+    /// because the user just started it) calls this before signalling the running tray, so the tray's palette
+    /// can come to the front instead of opening behind the window the user launched from.
+    /// </summary>
+    void AllowAnyToTakeForeground();
+}
+
+/// <summary>What the user did to a notification (see <see cref="INotifier.Activated"/>).</summary>
+/// <param name="Action">One of the <see cref="NotificationActions"/> names.</param>
+/// <param name="TodoId">The item a reminder toast was about, or null.</param>
+/// <param name="SnoozeChoice">The value picked in a reminder's snooze box (see <see cref="Reminders.SnoozeChoices"/>), or null.</param>
+public sealed record NotificationActivation(string Action, string? TodoId, string? SnoozeChoice);
+
+/// <summary>The action names a notification can carry back.</summary>
+public static class NotificationActions
+{
+    public const string Open = "open";
+    public const string Complete = "complete";
+    public const string Snooze = "snooze";
+}
+
+/// <summary>A reminder notification for one item.</summary>
+public sealed record ReminderNotice(string TodoId, string Title, string Body);
+
+/// <summary>
+/// Raises OS notifications (the Windows Action Center). Best-effort by contract: a notification the OS drops
+/// (notifications off, Focus Assist) must never fail the operation that raised it, so nothing here throws.
+/// </summary>
+public interface INotifier
+{
+    /// <summary>Shows a reminder for one item, with Done / Snooze / Open. Showing another reminder for the same
+    /// item replaces the first rather than stacking beside it.</summary>
+    void ShowReminder(ReminderNotice notice);
+
+    /// <summary>Shows an informational notification; clicking it raises <see cref="Activated"/> with
+    /// <paramref name="action"/> when one is given. A non-null <paramref name="tag"/> replaces an earlier
+    /// notification with the same tag.</summary>
+    void ShowInfo(string title, string body, string? action = null, string? tag = null);
+
+    /// <summary>Withdraws the reminder for an item (it was completed or deleted elsewhere).</summary>
+    void RemoveReminder(string todoId);
+
+    /// <summary>Raised when the user clicks a notification or one of its buttons. May fire on a background thread.</summary>
+    event Action<NotificationActivation>? Activated;
+}
+
+/// <summary>Where the mouse pointer is, in physical screen pixels: so the palette opens on the monitor you're on.</summary>
+public interface ICursorLocator
+{
+    /// <summary>The pointer's position, or null if the OS won't say.</summary>
+    (int X, int Y)? Position();
+}

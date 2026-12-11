@@ -1,0 +1,56 @@
+# Remembar
+
+A Windows tray app (.NET 10 / Avalonia 12, C#) for personal to-dos and reminders: a quick-add palette
+(Alt+Shift+R) that reads due dates from plain English, reminder toasts, a startup digest, and (M3) a narrow
+always-on strip. Same family and foundations as perch, hypertree and sprig (siblings in `..`). The plan and
+milestones are in `docs/plan.md`; read it before starting a milestone.
+
+## Layout
+
+- `src/Remembar.Core/`: plain `net10.0`, no Win32, no Avalonia. `Todos/` (model, `TodoStore`, buckets),
+  `Parsing/` (`DueParser`, `DueFormat`), `Reminders/` (planner, digest, snooze), `Settings/`, `Store/`
+  (`StateDirectory`), `Platform/` (the interfaces the app resolves), `Diagnostics`.
+- `src/Remembar.Platform.Windows/`: Win32 implementations of the Core interfaces (hotkey, run-at-login,
+  foreground activation, cursor).
+- `src/Remembar.App/`: the head (exe **`remembar`**). `Program` (Velopack + single instance + `render`),
+  `App.axaml.cs` (tray/hotkey/toast wiring), `PlatformServices` (composition root), `Views/QuickAddWindow`,
+  `Services/ReminderService`, `Notifications/WindowsToastNotifier`, `Rendering/HeadlessRenderer`.
+- `tests/Remembar.Tests/`: xUnit over Core.
+- `tools/IconGen`: regenerates `Assets/icon.{png,ico}`, `tray.png` and `landing-icon.png` from `remembar.svg`
+  (`tools\gen-icons.cmd`).
+
+## Build, test, verify
+
+- Build: `dotnet build remembar.slnx`. **Warnings are errors** (`Directory.Build.props`).
+- Test: `dotnet test tests/Remembar.Tests/Remembar.Tests.csproj`. Logic changes (parsing, buckets, reminders,
+  store) get a test. The parser's behaviour is pinned by the table in `DueParserTests`; add a row for any new
+  phrase or rule.
+- **UI is checked headless, never by launching the app on the desktop.** The user works on this machine, and a
+  palette, toast or focus steal interrupts them. Build, then run
+  `src\Remembar.App\bin\Debug\net10.0-windows10.0.19041.0\remembar.exe render <outDir> [themeId]` and look at
+  the PNGs. It draws offscreen, redirects the state directory to a temp folder, and runs before the
+  single-instance claim, so it never touches a running tray. Add a pose to `HeadlessRenderer` for any new
+  surface or state. Don't start the tray, send keystrokes or take screenshots unless the user asks.
+- Run (for the user): `run.bat`. A Debug build keeps its state in `%APPDATA%\Remembar (Dev)`, uses its own
+  single-instance names, and tints its icons pink, so it runs beside an installed copy.
+
+## Conventions
+
+- **Remembar is the single source of truth for its items.** Other tools (the CLI, perch) go through the
+  running tray, never `todos.json` directly. All state resolves through `StateDirectory`
+  (`REMEMBAR_STATE_DIR` overrides it); writes are atomic.
+- **Due dates are wall-clock local** (`DueDate` + optional `DueTime`; no time = all day). Bookkeeping instants are
+  UTC. Reminders are minutes before the *due point* (the time, or `AllDayReminderTime` for all-day items), and
+  their fired keys embed the due point, so moving a date re-arms them.
+- **Core logic is pure and takes its clock**: pass `nowLocal`/`TimeProvider` in; don't read `DateTime.Now`
+  inside Core.
+- **Every OS capability goes behind a Core interface**, with the implementation in `Remembar.Platform.Windows`
+  (or the head, if it needs the Windows 10 SDK target, like toasts), resolved through `PlatformServices`.
+- **Colour comes from `ArcticGizmo.Avalonia.Palette` tokens** (`ThemeManager.Current.Brush(ThemeTokens.X)`),
+  never hard-coded hex in UI. Hold the brush instance (it's mutated in place on a theme swap).
+- **Never use `TextBox.Watermark`**; use `PlaceholderText`.
+- Best-effort catches go through `Diagnostics.Swallowed(ex, "Type.Method")`, never a silent `catch { }`
+  (except where even logging could recurse).
+- Windows-only: x64 and ARM64. Anything that names a release asset must handle both (M4; follow perch's
+  `release.yml` and `install.ps1`).
+- Release-pipeline scripts (`*.ps1`, `*.bat`, workflows) stay pure ASCII (see perch's CLAUDE.md for why).

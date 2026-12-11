@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Remembar: the persistent bar with its three counters (overdue, upcoming, other). -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4C6FFF"/>
+      <stop offset="1" stop-color="#2B3A8F"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" ry="56" fill="url(#bg)"/>
+  <rect x="88" y="34" width="80" height="188" rx="40" ry="40" fill="#F4F6FB"/>
+  <circle cx="128" cy="80" r="22" fill="#E5484D"/>
+  <circle cx="128" cy="128" r="22" fill="#F5A524"/>
+  <circle cx="128" cy="176" r="22" fill="#8A94A8"/>
+</svg>

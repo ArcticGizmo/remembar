@@ -1,0 +1,29 @@
+# .NET build output
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+*.user
+artifacts/
+publish/
+# Velopack packages built by publish.bat. Real releases are built by CI from a tag.
+releases/
+
+# Rider / VS
+.idea/
+.vs/
+
+# Test results
+[Tt]est[Rr]esults/
+*.trx
+coverage*
+
+# OS
+Thumbs.db
+.DS_Store
+
+# AI screenshots
+captures/
+
+# Throwaway renders / screenshots
+render-out/

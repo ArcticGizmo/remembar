@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The UI-free, OS-free core of Remembar: the to-do model and store, settings, the natural-language
+    due-date parser, the bucket/reminder/digest logic, and the platform-service INTERFACES the app
+    resolves (IGlobalHotkey, INotifier, IStartupManager, ...). Plain net10.0 with no Win32 or Avalonia,
+    so every rule that decides when something is due or reminded is unit-testable against a fixed clock.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Remembar</RootNamespace>
+    <AssemblyName>Remembar.Core</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="remembar" />
+    <InternalsVisibleTo Include="Remembar.Tests" />
+    <InternalsVisibleTo Include="Remembar.Platform.Windows" />
+  </ItemGroup>
+</Project>

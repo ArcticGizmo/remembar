@@ -1,0 +1,163 @@
+# Remembar plan
+
+Remembar (remember + persistent bar) is a small Windows tray app for personal to-dos and reminders.
+You add an item in plain English ("send invoice friday", "call Bob tomorrow 3pm"), it reminds you before
+the item falls due, and a narrow always-on strip shows how much is outstanding. It's built in the same
+family and on the same foundations as perch, hypertree and sprig: .NET 10, Avalonia 12, Velopack, x64 and ARM64.
+
+## Decisions
+
+- **Remembar is its own app and its own source of truth.** It is not perch's Todo feature and doesn't share
+  its model or file. When perch integrates (M5), it reads and writes remembar's items *through remembar*
+  (the sprig pattern), never by opening remembar's file.
+- **Windows only.** There's no Mac head. Win32 still sits behind `Remembar.Core` interfaces, as in perch and
+  hypertree, so the Core stays testable and the app code stays clean.
+- **Local only.** There's no sync. Items have stable ids and an `UpdatedUtc`, so sync could be added later
+  without migrating the data.
+- **Reminders fire only while remembar is running.** It runs at login by default. There are no
+  OS-scheduled toasts, which would have to be cancelled on every edit.
+
+## Model
+
+`TodoItem` (`Remembar.Core/Todos`), stored in `%APPDATA%\Remembar\todos.json`. The `REMEMBAR_STATE_DIR`
+environment variable relocates that folder.
+
+| Field | Meaning |
+|---|---|
+| `Id` | Stable 32-hex id |
+| `Title`, `Notes` | What the user wrote (with the parsed date phrase removed from the title) |
+| `DueDate` | Local calendar date, or null for "no due date" |
+| `DueTime` | Local wall-clock time; null with a `DueDate` means **all day** |
+| `ReminderMinutes` | Minutes before the due point to remind. Null means use the default (`[1440]`, 24 h); an empty list means never remind |
+| `SnoozedUntilUtc` | A one-off reminder set from a toast's Snooze |
+| `FiredReminders` | Keys of reminders already shown, so a restart doesn't repeat one |
+| `Completed`, `CompletedUtc`, `CreatedUtc`, `UpdatedUtc` | Bookkeeping |
+
+- **Due dates are wall-clock local, not UTC.** An item due "Friday" stays on Friday if you change time
+  zone, and all-day items never shift across a DST boundary.
+- **The due point.** A timed item's due point is its time. An all-day item's due point is the
+  *all-day reminder time* (a setting, default 09:00) on its date. "24 h before" an all-day item due
+  Friday therefore fires on Thursday at 09:00, which matches Google Calendar's all-day reminders.
+- **Reminder keys include the due point** (`2026-12-12T09:00|1440`). Moving the due date automatically
+  re-arms its reminders, with no reset logic.
+
+## Buckets: what the strip counts
+
+Every outstanding item falls into exactly one bucket.
+
+- **Overdue:** a timed item past its time, or an all-day item whose date has passed (an all-day item due
+  today isn't overdue until tomorrow).
+- **Upcoming:** due today, or inside its own reminder lead (with the 24 h default, "due within a day").
+- **Other:** everything else, including items with no due date.
+
+## Notifications
+
+- **Startup digest.** When the tray starts, it builds one summary toast: "2 overdue · 3 due today
+  · 1 coming up", followed by the first few titles. Reminders that came due while remembar wasn't running
+  are folded into the digest and marked shown; they don't fire individually. Clicking the digest opens the
+  palette. The floating strip (M3) also shows the digest as a dismissable card beside itself.
+- **Live reminders.** While running, a one-shot timer is set for the next un-fired reminder. It is
+  re-armed whenever the store changes, and capped at a few minutes so sleep and clock changes self-correct.
+  Each reminder toast offers **Done**, **Snooze** (10 min / 1 h / tomorrow morning) and **Open**. It is
+  tagged with the item id, so completing the item elsewhere removes the toast.
+
+## Natural-language dates (`Remembar.Core/Parsing/DueParser`)
+
+The parser is hand-rolled and English only. It is pure (`Parse(text, nowLocal, culture)`) and covered by a
+large test table. It finds the longest date/time phrase anywhere in the text (on a tie, the one nearest the
+end) and also removes a connector before it ("on", "at", "by", "due"). The rest becomes the title, with any
+leading "remind me (to)" removed. The palette shows the parse as a live chip, and the chip can be
+overridden before saving.
+
+- **Days:**
+  - today, tonight, tomorrow (tmrw/tmr), the day after tomorrow
+  - weekday names (mon … sunday), this/next <weekday>
+  - weekend / this weekend / next weekend
+  - next week / month / year
+  - end of day / eod / cob, end of week / eow, end of month / eom
+- **Relative:**
+  - in N minutes / hours (gives a time)
+  - in N days / weeks / months / years (gives an all-day date)
+  - "in an hour", "in half an hour", "in a couple of days", "2 hours from now", compact `in 2h` / `in 30m`
+- **Absolute:**
+  - `2026-12-14`
+  - numeric `14/12`, `14/12/26`, `14/12/2026`. **Day/month order follows the Windows locale.**
+  - dec 14, december 14th, 14 dec, the 14th of december, each with an optional year
+  - "the 14th"
+- **Times:**
+  - 3pm, 3 pm, 3:30pm, 15:00, at 3 (1–7 means pm, 8–11 means am)
+  - noon/midday, midnight (23:59), lunch
+  - morning (09:00), afternoon (14:00), evening (18:00), tonight (20:00)
+- **Rules:**
+  - A time on its own means today, or tomorrow if that time has already passed.
+  - A date without a year that has already passed means next year.
+  - A bare weekday means its next occurrence, which can be today.
+  - "next <weekday>" means that day in next week (weeks start on Monday).
+  - A date without a time is all day.
+
+## Surfaces
+
+- **Tray:** left-click opens the palette. The menu has: Open, Add…, Show strip, Settings, Check for
+  updates, Exit.
+- **Quick-add palette (`Alt+Shift+R`, rebindable):** a borderless, topmost window centred on the
+  active monitor.
+  - **Input:** one text box with the live due-date chip; Enter adds the item.
+  - **List:** outstanding items grouped Overdue / Upcoming / Other. Arrow keys move through it; Ctrl+Enter
+    or Space marks an item done; Delete removes it.
+  - **Dismissal:** Esc or clicking away dismisses the palette.
+  - "Open remembar" opens the full window.
+- **Full window (M2):**
+  - edit an item: title, notes, due date and time, per-item reminders (like Google Calendar)
+  - completed history
+  - settings: hotkey, default reminders, all-day reminder time, theme, run at login, strip, digest
+- **Strip (M3):** a narrow version of perch's dense strip, docked to a screen edge and only wide enough
+  for three stacked counters:
+  - **Overdue** (danger colour), **upcoming** (warning colour), **other** (muted)
+  - **Click** opens the palette, anchored beside the strip. **Right-click** opens a menu.
+  - **Drag** moves it along the edge or onto the other edge. Its placement is stored corner-relative,
+    perch's `PlacementMath` approach.
+  - It hides when a full-screen app is in front and never reserves screen space.
+- **Theming:** `ArcticGizmo.Avalonia.Palette`, with every surface painted with its tokens.
+
+## Shape
+
+```
+remembar.slnx
+src/Remembar.Core              net10.0: model, store, settings, parser, buckets, planner, digest, platform interfaces
+src/Remembar.Platform.Windows  net10.0-windows: global hotkey, run-at-login, foreground activation, full-screen detection
+src/Remembar.App               net10.0-windows10.0.19041.0, exe "remembar": tray, palette, windows, toasts, Velopack
+src/Remembar.Cli               (M4) NativeAOT "remembar.com": add / list / done / snooze / watch --json
+tests/Remembar.Tests           xUnit over Core
+```
+
+## Milestones
+
+1. **M1 Foundations:** built (as of 2026-12-11).
+   - Core: model, store, settings, parser, buckets, reminder planner, digest. All unit-tested.
+   - App: single instance, Velopack bootstrap, tray, theming, toasts with Done/Snooze/Open, startup digest,
+     live reminders, run at login on first launch, the palette, and the `Alt+Shift+R` hotkey.
+   - `remembar render <dir>` draws the palette headless to PNGs, so UI is checked without a display.
+2. **M2 Full window and settings:**
+   - the editor with per-item reminders, and completed history
+   - the settings page, including hotkey rebinding and default reminders
+3. **M3 Strip:** the three-counter edge strip, the digest card, full-screen hiding, and placement.
+4. **M4 CLI and distribution:**
+   - **CLI:** `remembar.com` with `add` / `list` / `done` / `snooze` / `watch --json` (NDJSON: a snapshot,
+     then one line per change). The CLI talks to the tray over a named pipe and the tray stays the single
+     writer.
+   - **Release:** `publish.bat [version] [x64|arm64]`, then `release.yml` with an x64 leg on the `win`
+     channel and an ARM64 leg on the `win-arm64` channel (on `windows-11-arm`). Also `ci.yml`, an
+     `install.ps1` one-liner with SHA256SUMS, the in-app updater (including perch's x64-to-ARM64 switch),
+     the portable zip, and the per-user PATH entry.
+5. **M5 Perch integration** (a perch-side plan, mirroring `perch/docs/sprig-integration-plan.md`):
+   - perch runs one long-lived `remembar watch --json` child and folds its lines into a status
+     (`RemembarStatusFold`, tested from NDJSON fixtures)
+   - a collapsible overlay section, `OverlaySection.Remembar`, separate from perch's own Todo strip
+   - actions go through `remembar <verb> --json`
+   - it's off by default, and nothing is located or spawned while it's off
+
+## Not doing (v1)
+
+- Recurrence ("every Monday"). The parser and model leave room for it; it's a follow-up.
+- Sync, priorities, tags and lists.
+- Languages other than English for the parser.

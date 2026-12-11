@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Windows implementations of Remembar.Core's platform interfaces: the global hotkey (RegisterHotKey on a
+    private message-loop thread), run-at-login (the HKCU Run key) and foreground activation. The only project
+    besides the app head that touches Win32. Adapted from hypertree's, which are proven in the field.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Remembar.Platform.Windows</RootNamespace>
+    <AssemblyName>Remembar.Platform.Windows</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Remembar.Core\Remembar.Core.csproj" />
+  </ItemGroup>
+</Project>
