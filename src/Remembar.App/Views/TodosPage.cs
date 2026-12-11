@@ -111,12 +111,7 @@ internal sealed class TodosPage : Grid
             if (bucket != group)
             {
                 group = bucket;
-                _list.Children.Add(Ui.Caption(bucket switch
-                {
-                    TodoBucket.Overdue => "Overdue",
-                    TodoBucket.Upcoming => "Coming up",
-                    _ => "Later",
-                }, new Thickness(20, 12, 20, 4)));
+                _list.Children.Add(Ui.BucketCaption(bucket, new Thickness(20, 12, 20, 4)));
             }
             Border row = BuildRow(item, bucket, today);
             _rowViews.Add((item.Id, row));

@@ -32,6 +32,9 @@ internal sealed class StripController : IDisposable
 
     private StripWindow? _strip;
     private DigestCard? _card;
+    // True from ShowDigest until the card is dismissed or clicked. A drag or a full-screen app only *suspends* the
+    // card (hides it for now); once the strip is back in place it reappears beside it, wherever that now is.
+    private bool _cardWanted;
     private ScreenInfo _screen;
     private StripEdge _edge = StripEdge.Right;
     private bool _hiddenForFullscreen;
@@ -58,14 +61,15 @@ internal sealed class StripController : IDisposable
         {
             _poll.Stop();
             _strip?.Hide();
-            HideCard();
+            DismissCard();
             return;
         }
 
         if (_strip is null)
         {
             _strip = new StripWindow();
-            _strip.Clicked += () => { HideCard(); OpenPalette(); };
+            _strip.Clicked += () => { DismissCard(); OpenPalette(); };
+            _strip.DragStarted += SuspendCard;
             _strip.MenuRequested += ShowMenu;
             _strip.Dropped += OnDropped;
             _strip.Opened += (_, _) =>
@@ -96,15 +100,12 @@ internal sealed class StripController : IDisposable
         if (_card is null)
         {
             _card = new DigestCard();
-            _card.OpenRequested += () => { HideCard(); OpenPalette(); };
-            _card.Dismissed += HideCard;
+            _card.OpenRequested += () => { DismissCard(); OpenPalette(); };
+            _card.Dismissed += DismissCard;
         }
         _card.SetDigest(digest, DateTime.Now);
-        _card.Show();
-        if (_card.TryGetPlatformHandle() is { } h) _chrome.MakeToolWindowNoActivate(h.Handle);
-        PlaceCard();
-        // Its height is only known once laid out (it sizes to its lines), so settle the position after layout too.
-        Dispatcher.UIThread.Post(PlaceCard, DispatcherPriority.Background);
+        _cardWanted = true;
+        ResumeCard();
         return true;
     }
 
@@ -137,6 +138,7 @@ internal sealed class StripController : IDisposable
         _shell.Settings.StripPlacement = StripLayout.FromDrop(pointer.X, pointer.Y, topY, StripWindow.HeightDip, screens);
         Place(); // snap to the edge
         _shell.SaveSettings();
+        ResumeCard(); // back beside the strip, on whichever side it now sits
     }
 
     /// <summary>The strip's rectangle on screen, in physical pixels.</summary>
@@ -162,7 +164,26 @@ internal sealed class StripController : IDisposable
         _card.Position = new PixelPoint(x, y);
     }
 
-    private void HideCard() => _card?.Hide();
+    /// <summary>Shows the card beside the strip if it's still wanted (after ShowDigest, a drop, or full screen ending).</summary>
+    private void ResumeCard()
+    {
+        if (!_cardWanted || _card is null || !IsShowing) return;
+        _card.Show();
+        if (_card.TryGetPlatformHandle() is { } h) _chrome.MakeToolWindowNoActivate(h.Handle);
+        PlaceCard();
+        // Its height is only known once laid out (it sizes to its lines), so settle the position after layout too.
+        Dispatcher.UIThread.Post(PlaceCard, DispatcherPriority.Background);
+    }
+
+    /// <summary>Hides the card for now (a drag, a full-screen app), keeping it wanted.</summary>
+    private void SuspendCard() => _card?.Hide();
+
+    /// <summary>The user is done with the card (×, clicked it, clicked the strip, turned the strip off).</summary>
+    private void DismissCard()
+    {
+        _cardWanted = false;
+        _card?.Hide();
+    }
 
     private void OpenPalette()
     {
@@ -180,12 +201,13 @@ internal sealed class StripController : IDisposable
         if (hide)
         {
             _strip.Hide();
-            HideCard();
+            SuspendCard();
         }
         else
         {
             _strip.Show();
             Place();
+            ResumeCard();
         }
     }
 

@@ -388,15 +388,7 @@ internal sealed class QuickAddWindow : Window
             if (bucket != group)
             {
                 group = bucket;
-                _list.Children.Add(new TextBlock
-                {
-                    Text = bucket switch { TodoBucket.Overdue => "OVERDUE", TodoBucket.Upcoming => "COMING UP", _ => "LATER" },
-                    FontSize = 10.5,
-                    FontWeight = FontWeight.SemiBold,
-                    LetterSpacing = 0.6,
-                    Foreground = Brush(ThemeTokens.TextMuted),
-                    Margin = new Thickness(16, i == 0 ? 6 : 12, 16, 4),
-                });
+                _list.Children.Add(Ui.BucketCaption(bucket, new Thickness(16, i == 0 ? 6 : 12, 16, 4)));
             }
             Border row = BuildRow(item, bucket, i, today);
             _rowViews.Add(row);

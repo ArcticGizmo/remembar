@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1
+
+- **The strip's counters have icons**: an alarm clock for overdue, a calendar for coming up, an inbox for later. Each
+  has its own tooltip. The same icons now head those groups in quick add and the Remembar window.
+- **Dragging the strip tucks the summary card away**, and the card comes back beside the strip once it's dropped,
+  on whichever side it now sits. It also comes back after a full-screen app closes, instead of disappearing.
+
 ## 0.3.0
 
 - **The strip.** A narrow bar on the edge of the screen counting what's overdue (red), coming up (amber) and the

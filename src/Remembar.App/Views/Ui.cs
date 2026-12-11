@@ -92,6 +92,29 @@ internal static class Ui
         TextWrapping = TextWrapping.Wrap,
     };
 
+    /// <summary>A bucket's icon, label and colour token: one source, so the strip, the palette and the list agree.</summary>
+    public static (string Icon, string Label, string Token) Bucket(Remembar.Todos.TodoBucket bucket) => bucket switch
+    {
+        Remembar.Todos.TodoBucket.Overdue => (Icons.Overdue, "Overdue", ThemeTokens.Danger),
+        Remembar.Todos.TodoBucket.Upcoming => (Icons.ComingUp, "Coming up", ThemeTokens.Warning),
+        _ => (Icons.Later, "Later", ThemeTokens.TextMuted),
+    };
+
+    /// <summary>A bucket heading: its icon in its colour, then the caption ("⏰ OVERDUE").</summary>
+    public static Control BucketCaption(Remembar.Todos.TodoBucket bucket, Thickness margin)
+    {
+        (string icon, string label, string token) = Bucket(bucket);
+        TextBlock caption = Caption(label, new Thickness(0));
+        caption.VerticalAlignment = VerticalAlignment.Center;
+        return new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Margin = margin,
+            Children = { Icon(icon, 12, token), caption },
+        };
+    }
+
     /// <summary>A round "mark done" target, filling on hover.</summary>
     public static Border CheckCircle(Action onClick)
     {
@@ -126,5 +149,10 @@ internal static class Icons
     public const string Close = "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z";
     public const string Add = "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z";
     public const string Bell = "M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2zm-2 1H8v-6c0-2.48 1.51-4.5 4-4.5s4 2.02 4 4.5v6z";
+    // The three buckets, used everywhere a bucket is labelled (strip, palette and list headings).
+    public const string Overdue = "M22 5.72l-4.6-3.86-1.29 1.53 4.6 3.86L22 5.72zM7.88 3.39L6.6 1.86 2 5.71l1.29 1.53 4.59-3.85zM12.5 8H11v6l4.75 2.85.75-1.23-4-2.37V8zM12 4c-4.97 0-9 4.03-9 9s4.02 9 9 9c4.97 0 9-4.03 9-9s-4.03-9-9-9zm0 16c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z";
+    public const string ComingUp = "M19 4h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10zM9 14H7v-2h2v2zm4 0h-2v-2h2v2zm4 0h-2v-2h2v2zm-8 4H7v-2h2v2zm4 0h-2v-2h2v2zm4 0h-2v-2h2v2z";
+    public const string Later = "M19 3H4.99c-1.11 0-1.98.89-1.98 2L3 19c0 1.1.88 2 1.99 2H19c1.1 0 2-.9 2-2V5c0-1.11-.9-2-2-2zm0 12h-4c0 1.66-1.35 3-3 3s-3-1.35-3-3H4.99V5H19v10z";
+
     public const string Undo = "M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z";
 }
