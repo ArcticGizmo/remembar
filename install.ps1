@@ -6,7 +6,8 @@
     Downloads the Velopack installer for a GitHub release - Remembar-win-arm64-Setup.exe on ARM64 Windows,
     Remembar-win-Setup.exe (x64) everywhere else - verifies it against the SHA256SUMS.txt published alongside
     it, and runs it. The installer puts Remembar on your PATH, so `remembar` works in any new terminal.
-    To update, run the one-liner again: a newer Setup.exe updates the install in place and keeps your tasks.
+    After that Remembar updates itself (it checks hourly; the tray menu has "Check for updates"). Running
+    the one-liner again also works: a newer Setup.exe updates the install in place and keeps your tasks.
 
     Designed to be run as a one-liner:
 
@@ -161,7 +162,7 @@ The download has been deleted. Retry; if it keeps failing, report it at $(Get-Re
     Write-Host "Remembar $tag is installed and starting in the system tray." -ForegroundColor Green
     Write-Host '  Alt+Shift+R opens quick add. Right-click the tray icon for the menu.' -ForegroundColor DarkGray
     Write-Host '  In a new terminal, `remembar help` shows the command line.' -ForegroundColor DarkGray
-    Write-Host '  To update, run this one-liner again.' -ForegroundColor DarkGray
+    Write-Host '  It updates itself; the tray menu has "Check for updates".' -ForegroundColor DarkGray
 }
 
 function Get-RepoUrl { param([string] $Repo) "https://github.com/$Repo" }

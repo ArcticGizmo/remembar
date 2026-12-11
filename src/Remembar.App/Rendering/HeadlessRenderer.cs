@@ -115,6 +115,22 @@ internal static class HeadlessRenderer
         Capture(main, outDir, "main_settings_scrolled.png");
         main.Close();
 
+        // Settings → About's updater, tall enough to show the card: found, running, and an x64 copy on ARM64 with a
+        // local test feed and a failed check.
+        var about = new MainWindow(shell) { Height = 1500 };
+        about.Show();
+        shell.FakeUpdates.Pose(pending: "0.2.0", checkedAt: DateTime.Today.AddHours(10).AddMinutes(42));
+        about.Navigate(MainPage.Settings);
+        Capture(about, outDir, "main_settings_update_ready.png");
+        shell.FakeUpdates.Pose(progress: new UpdateProgress("Downloading 0.2.0…", 42));
+        Capture(about, outDir, "main_settings_updating.png");
+        shell.FakeUpdates.Pose(status: "Couldn't check for updates: No such host is known.", canSwitch: true,
+            feedWarning: @"Updates come from C:\dev\remembar\releases (REMEMBAR_UPDATE_SOURCE), not GitHub",
+            identity: "Windows x64 (emulated on ARM64) · win channel");
+        Capture(about, outDir, "main_settings_update_arm64.png");
+        about.Close();
+        shell.FakeUpdates.Pose();
+
         // The strip (both edges) and the start-up summary card
         var settingsNow = shell.Settings;
         BucketCounts counts = TodoBuckets.Count(shell.Store.All, DateTime.Now, settingsNow.DefaultReminderMinutes, settingsNow.AllDayReminderTime);
@@ -216,6 +232,8 @@ internal static class HeadlessRenderer
         public AppSettings Settings { get; } = new();
         public IStartupManager Startup { get; } = new NoStartup();
         public string DataFolder => StateDirectory.Path;
+        public FakeUpdater FakeUpdates { get; } = new();
+        public IUpdater Updates => FakeUpdates;
         public event Action? SettingsChanged;
         public void SaveSettings() => SettingsChanged?.Invoke();
         public bool TrySetHotkey(HotkeyChord chord) { Settings.QuickAddHotkey = chord; return true; }
@@ -224,6 +242,33 @@ internal static class HeadlessRenderer
         public void ShowPalette() { }
         public void OpenWindow(MainPage page, string? itemId = null) { }
         public void ItemGone(string id) { }
+    }
+
+    /// <summary>An updater that does nothing but hold the state it's posed in.</summary>
+    private sealed class FakeUpdater : IUpdater
+    {
+        public string Identity { get; private set; } = "Windows x64 · not installed (dev build)";
+        public string? FeedWarning { get; private set; }
+        public bool CanCheck => true;
+        public bool SelfUpdates => true;
+        public string? PendingVersion { get; private set; }
+        public UpdateProgress? Progress { get; private set; }
+        public string? Status { get; private set; }
+        public DateTime? LastCheckedLocal { get; private set; }
+        public bool CanSwitchToNative { get; private set; }
+        public string OwnershipNote => "Remembar looks for new versions every hour and tells you when one is ready.";
+        public event Action? Changed;
+        public void Check(bool notify) { }
+        public void UpdateNow() { }
+        public void SwitchToNative() { }
+
+        public void Pose(string? pending = null, UpdateProgress? progress = null, string? status = null, DateTime? checkedAt = null,
+            bool canSwitch = false, string? feedWarning = null, string identity = "Windows x64 · not installed (dev build)")
+        {
+            (PendingVersion, Progress, Status, LastCheckedLocal, CanSwitchToNative, FeedWarning, Identity) =
+                (pending, progress, status, checkedAt, canSwitch, feedWarning, identity);
+            Changed?.Invoke();
+        }
     }
 
     private sealed class NoStartup : IStartupManager

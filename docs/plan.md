@@ -173,10 +173,15 @@ tests/Remembar.Tests           xUnit over Core
        goes to stdout either way.
      - **PATH:** Velopack's install/update hooks put the install dir on the per-user PATH (hypertree's
        `PathInstaller`, raw registry value so `%VARS%` survive); uninstall takes it out.
-   - **Release:** `publish.bat [version] [x64|arm64]`, then `release.yml` with an x64 leg on the `win`
+   - **Release:** built. `publish.bat [version] [x64|arm64]`, then `release.yml` with an x64 leg on the `win`
      channel and an ARM64 leg on the `win-arm64` channel (on `windows-11-arm`). Also `ci.yml`, an
-     `install.ps1` one-liner with SHA256SUMS, the in-app updater (including perch's x64-to-ARM64 switch),
-     the portable zip, and the per-user PATH entry.
+     `install.ps1` one-liner with SHA256SUMS, the portable zip, and the per-user PATH entry.
+   - **In-app updater:** built (2026-12-11), perch's port. Checks at start-up and hourly against the GitHub
+     releases; "Check for updates…" in the tray (it reads "Update to X" once one is found); Settings → About shows
+     the build (architecture, install type, channel), the found version with Update now, progress while it runs,
+     and, for an x64 install on ARM64, "Switch to the ARM64 build". A found version is remembered
+     (`PendingUpdateVersion`) so it isn't announced twice. The portable zip is told, never rewritten; a dev build
+     doesn't check. `REMEMBAR_UPDATE_SOURCE=<releases folder>` points it at a local feed for testing.
 6. **M6 Perch integration** (a perch-side plan, mirroring `perch/docs/sprig-integration-plan.md`):
    - perch runs one long-lived `remembar watch --json` child and folds its lines into a status
      (`RemembarStatusFold`, tested from NDJSON fixtures)

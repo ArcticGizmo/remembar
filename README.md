@@ -26,7 +26,8 @@ irm https://raw.githubusercontent.com/ArcticGizmo/remembar/main/install.ps1 | ie
 ```
 
 It picks the native build for your PC (x64 or ARM64), checks it against the release's `SHA256SUMS.txt`, and
-runs the installer: no admin rights, and Remembar starts in the tray. Run it again to update. Pin a version with
+runs the installer: no admin rights, and Remembar starts in the tray. After that it updates itself (hourly checks,
+or "Check for updates" in the tray menu). Pin a version with
 `$env:REMEMBAR_VERSION = '0.1.0'` first.
 
 ## Develop

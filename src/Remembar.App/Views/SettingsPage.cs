@@ -147,6 +147,7 @@ internal sealed class SettingsPage : ScrollViewer
                 Card("Appearance", Icons.Palette, Row("Theme", theme)),
                 Card("About", Icons.Info,
                     new TextBlock { Text = $"Remembar {App.AppVersion}{(DevChrome.Active ? " (dev build)" : "")}", Foreground = Ui.Brush(ThemeTokens.TextPrimary) },
+                    new UpdatePanel(shell.Updates),
                     Gap(),
                     Hint("Your tasks and settings live in:"),
                     new DockPanel { Children = { Dock(openFolder, Avalonia.Controls.Dock.Right), folder } }),
@@ -301,5 +302,92 @@ internal sealed class HotkeyBox : StackPanel
         >= Key.F1 and <= Key.F12 => HotkeyKey.F1 + (key - Key.F1),
         Key.Space => HotkeyKey.Space,
         _ => null,
+    };
+}
+
+/// <summary>
+/// Settings → About's update row, live: what the updater is doing (a caption and a bar while an update runs), a found
+/// version with Update now, or the last check's result with Check for updates; and, for an x64 install on ARM64
+/// Windows, the switch to the native build. Listens to the updater only while it's on screen.
+/// </summary>
+internal sealed class UpdatePanel : StackPanel
+{
+    private readonly IUpdater _updates;
+
+    public UpdatePanel(IUpdater updates)
+    {
+        _updates = updates;
+        Spacing = 6;
+        AttachedToVisualTree += (_, _) => { _updates.Changed += Build; Build(); };
+        DetachedFromVisualTree += (_, _) => _updates.Changed -= Build;
+        Build();
+    }
+
+    private void Build()
+    {
+        Children.Clear();
+        Children.Add(Ui.Muted(_updates.Identity, 11.5));
+        Children.Add(new Border { Height = 4 });
+
+        if (_updates.FeedWarning is { } warning)
+            Children.Add(new TextBlock { Text = warning, FontSize = 11.5, Foreground = Ui.Brush(ThemeTokens.Warning), TextWrapping = TextWrapping.Wrap });
+
+        if (_updates.Progress is { } p)
+        {
+            Children.Add(Line(p.Percent is { } pct ? $"{p.Caption} {pct}%" : p.Caption));
+            Children.Add(new ProgressBar
+            {
+                Minimum = 0,
+                Maximum = 100,
+                Value = p.Percent ?? 0,
+                IsIndeterminate = p.Percent is null,
+                Height = 4,
+                MinHeight = 4,
+                MaxWidth = 360,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Foreground = Ui.Brush(ThemeTokens.Accent),
+            });
+            return;
+        }
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        if (_updates.PendingVersion is { } version)
+        {
+            Children.Add(Line(_updates.SelfUpdates
+                ? $"Remembar {version} is ready to install."
+                : $"Remembar {version} is available. This is a portable copy: download the new release and replace it.",
+                ThemeTokens.Accent));
+            if (_updates.SelfUpdates) buttons.Children.Add(Ui.TextButton("Update now", _updates.UpdateNow, accent: true));
+            buttons.Children.Add(Ui.TextButton("Check again", () => _updates.Check(notify: false)));
+        }
+        else
+        {
+            Children.Add(Ui.Muted(_updates.Status ?? _updates.OwnershipNote, 11.5));
+            if (_updates.CanCheck) buttons.Children.Add(Ui.TextButton("Check for updates", () => _updates.Check(notify: false)));
+        }
+        if (_updates.LastCheckedLocal is { } at)
+            buttons.Children.Add(new TextBlock
+            {
+                Text = $"Last checked {at.ToString(CultureInfo.CurrentCulture.DateTimeFormat.ShortTimePattern, CultureInfo.CurrentCulture)}",
+                FontSize = 11.5,
+                Foreground = Ui.Brush(ThemeTokens.TextFaint),
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+        if (buttons.Children.Count > 0) Children.Add(buttons);
+
+        if (_updates.CanSwitchToNative)
+        {
+            Children.Add(new Border { Height = 4 });
+            Children.Add(Ui.Muted("This is the x64 build, running under emulation on an ARM64 PC. The native ARM64 build is faster and easier on the battery, and once switched it updates on its own.", 11.5));
+            Children.Add(Ui.TextButton("Switch to the ARM64 build", _updates.SwitchToNative));
+        }
+    }
+
+    private static TextBlock Line(string text, string token = ThemeTokens.TextPrimary) => new()
+    {
+        Text = text,
+        FontSize = 12.5,
+        Foreground = Ui.Brush(token),
+        TextWrapping = TextWrapping.Wrap,
     };
 }

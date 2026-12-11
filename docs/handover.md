@@ -11,7 +11,8 @@ working session, and updated the same day after the second (the M5 CLI). Read `C
   - **M2 the window and settings, M3 the strip, M4 Kanban:** done tasks, flags, search.
   - **M5, most of it:** the CLI (`remembar.com`), the control pipe, the PATH entry, `remembar.com` in
     `publish.bat`, `release.yml` and CI's ARM64 leg, and `install.ps1` (with `tools/test-install.ps1`, run in CI).
-    The in-app updater is still to do.
+  - **M5, the rest:** the in-app updater (`Services/UpdateService` + `InstallChannel`, Core `Updates/`), so M5 is
+    done.
 - **The version is 0.1.0 and nothing has been released yet** (no tags). Every change so far sits under
   `## [Unreleased]` in `CHANGELOG.md`. **Only the user changes the version** (`/bump-version`); see
   "Releasing".
@@ -136,6 +137,8 @@ These were built and render headless, but only the user can confirm them:
 - **The board:** Kanban drag and drop.
 - **Windows:** one window per virtual desktop.
 - **Start with Windows** on an installed build.
+- **The updater:** a real check, download and restart (Update now and the toast's click), the portable copy's
+  message, and the switch to ARM64 on an ARM64 PC with an x64 install.
 
 ## Next: M5, the CLI and distribution (see `docs/plan.md`)
 
@@ -151,10 +154,13 @@ These were built and render headless, but only the user can confirm them:
      (the closing lines of `Install-Remembar`, and the description block).
    - Run its tests under Windows PowerShell 5.1, not from pwsh directly (see the note at its top).
    - Not run for real yet: there's no GitHub release for it to find until the first tag.
-3. **In-app updates:**
-   - perch's `UpdateService` with `InstallChannel` (don't self-update a portable copy) and
-     `NativeBuild` (offer an emulated x64 install the switch to ARM64).
-   - A "Check for updates" tray item, and status on Settings → About.
+3. **In-app updates: done.** perch's `UpdateService` and `InstallChannel` (a portable copy is told, never rewritten),
+   `NativeBuild` (an emulated x64 install is offered the switch to ARM64), "Check for updates…" in the tray and the
+   state on Settings → About (posed headless as `main_settings_update_*.png`).
+   - **Not run for real:** there's no release to update from until the first tag. To try it before then, install an
+     older local build, `publish.bat` a newer one, and set `REMEMBAR_UPDATE_SOURCE` to the `releases\` folder for
+     the installed tray (the tray menu and About both flag a local feed).
+   - `install.ps1` and the README now say it updates itself.
 4. **Claude sessions on a task:** planned in `docs/claude-sessions-plan.md` (link, start and open sessions from a
    task across config dirs and accounts; terminal, perch or Desktop; two small perch changes).
 5. Then **M6, the perch integration:** a perch-side plan mirroring `perch/docs/sprig-integration-plan.md`.

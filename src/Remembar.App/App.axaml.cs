@@ -36,6 +36,8 @@ public sealed class App : Application, IAppShell
     private MainWindowHost? _windows;
     private StripController? _strip;
     private ControlServer? _control;
+    private UpdateService? _updates;
+    private NativeMenuItem? _updateItem;
     private NativeMenuItem? _stripItem;
     private TrayIcon? _tray;
     private NativeMenuItem? _paletteItem;
@@ -112,6 +114,19 @@ public sealed class App : Application, IAppShell
         RegisterHotkey(_settings.QuickAddHotkey, notifyOnFailure: true);
         Program.Instance?.OnActivated(() => Dispatcher.UIThread.Post(ShowPalette));
         StartControlServer();
+
+        _updates = new UpdateService(_settings, () => _settingsStore.Save(_settings), _notifier, PrepareForRestart);
+        _updates.Changed += UpdateTrayLabels;
+        UpdateTrayLabels();
+        _updates.Start();
+    }
+
+    // The updater is about to replace this process: let go of everything a new copy needs (the single-instance claim,
+    // the pipe, the hotkey, the tray icon) and close the windows without asking.
+    private void PrepareForRestart()
+    {
+        Teardown();
+        Program.Instance?.Dispose();
     }
 
     // The CLI's way in (remembar add / list / done / snooze / open / watch). Requests run on the UI thread, where the
@@ -134,6 +149,7 @@ public sealed class App : Application, IAppShell
     AppSettings IAppShell.Settings => _settings;
     IStartupManager IAppShell.Startup => _startup!;
     string IAppShell.DataFolder => StateDirectory.Path;
+    IUpdater IAppShell.Updates => _updates!;
 
     public event Action? SettingsChanged;
 
@@ -227,6 +243,9 @@ public sealed class App : Application, IAppShell
             case NotificationActions.ClearFlag when a is { TodoId: { } clearId, FlagId: { } clearFlag }:
                 _store.RemoveFlag(clearId, clearFlag);
                 break;
+            case UpdateService.NotificationAction:
+                _updates?.UpdateNow();
+                break;
             case NotificationActions.Open when a.TodoId is { } openId && _store.Get(openId) is { Completed: false }:
                 // A reminder's body: open that item in the full window.
                 OpenWindow(MainPage.Tasks, openId);
@@ -256,6 +275,13 @@ public sealed class App : Application, IAppShell
         });
         var settings = new NativeMenuItem("Settings…");
         settings.Click += (_, _) => Dispatcher.UIThread.Post(() => OpenWindow(MainPage.Settings));
+        _updateItem = new NativeMenuItem("Check for updates…");
+        _updateItem.Click += (_, _) => Dispatcher.UIThread.Post(() =>
+        {
+            if (_updates is null) return;
+            if (_updates.PendingVersion is not null) _updates.UpdateNow();
+            else _updates.Check(notify: true);
+        });
         var exit = new NativeMenuItem("Exit");
         exit.Click += (_, _) => (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
 
@@ -268,7 +294,7 @@ public sealed class App : Application, IAppShell
             {
                 header, new NativeMenuItemSeparator(),
                 _paletteItem, open, digest, new NativeMenuItemSeparator(),
-                _stripItem, settings, new NativeMenuItemSeparator(),
+                _stripItem, settings, _updateItem, new NativeMenuItemSeparator(),
                 exit,
             },
         };
@@ -280,6 +306,16 @@ public sealed class App : Application, IAppShell
     private void UpdateTrayLabels()
     {
         if (_paletteItem is not null) _paletteItem.Header = $"Quick add\t{_settings.QuickAddHotkey.Display()}";
+        if (_updateItem is not null && _updates is not null)
+        {
+            // Running: its stage. Found: the version, and clicking installs it. Otherwise: check. A local test feed says so.
+            _updateItem.Header = _updates.Progress is { } p
+                ? (p.Percent is { } pct ? $"{p.Caption} {pct}%" : p.Caption)
+                : _updates.PendingVersion is { } v ? (_updates.SelfUpdates ? $"Update to {v}" : $"{v} is available")
+                : "Check for updates…";
+            if (_updates.FeedWarning is not null && _updates.Progress is null) _updateItem.Header += " (local feed)";
+            _updateItem.IsEnabled = _updates.Progress is null;
+        }
     }
 
     /// <summary>
@@ -313,8 +349,14 @@ public sealed class App : Application, IAppShell
         _control?.Publish();
     }
 
+    private bool _tornDown;
+
+    // Once only: an update tears down before the process exits, and exiting would otherwise do it again.
     private void Teardown()
     {
+        if (_tornDown) return;
+        _tornDown = true;
+        _updates?.Dispose();
         _control?.Dispose();
         _hotkey?.Dispose();
         _reminders?.Dispose();

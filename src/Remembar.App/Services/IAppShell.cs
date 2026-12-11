@@ -24,6 +24,9 @@ internal interface IAppShell
     /// <summary>Where the task list and settings live, for Settings → About.</summary>
     string DataFolder { get; }
 
+    /// <summary>The in-app updater, for Settings → About.</summary>
+    IUpdater Updates { get; }
+
     /// <summary>Persists <see cref="Settings"/> and applies what changed (theme, reminder schedule, labels), then
     /// raises <see cref="SettingsChanged"/>.</summary>
     void SaveSettings();

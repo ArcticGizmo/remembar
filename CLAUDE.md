@@ -9,7 +9,7 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
 
 - `src/Remembar.Core/`: plain `net10.0`, no Win32, no Avalonia. `Todos/` (model, `TodoStore`, buckets),
   `Parsing/` (`DueParser`, `DueFormat`), `Reminders/` (planner, digest, snooze), `Settings/`, `Store/`
-  (`StateDirectory`), `Platform/` (the interfaces the app resolves, and `PathEntries`), `Ipc/` (the control pipe:
+  (`StateDirectory`), `Updates/` (`BuildIdentity`, `NativeBuild`, `UpdateFeed`: the updater's pure parts), `Platform/` (the interfaces the app resolves, and `PathEntries`), `Ipc/` (the control pipe:
   `ControlProtocol`, `ControlServer`/`ControlClient`, `ControlHandler`, `TaskSnapshot`, `TaskTarget`), `Diagnostics`.
 - `src/Remembar.Platform.Windows/`: Win32 implementations of the Core interfaces (hotkey, run-at-login,
   foreground activation, cursor, the PATH entry).
@@ -18,7 +18,8 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
   `remembar.exe`. A shell resolves a bare `remembar` to the `.com`, so it forwards bare `remembar` and `render` to the exe.
 - `src/Remembar.App/`: the head (exe **`remembar`**). `Program` (Velopack + single instance + `render`),
   `App.axaml.cs` (tray/hotkey/toast wiring, and the windows' `IAppShell`), `PlatformServices` (composition root),
-  `Services/` (`IAppShell`, `MainWindowHost`, `ReminderService`, `StripController`), `Views/` (`QuickAddWindow` the
+  `Services/` (`IAppShell`, `MainWindowHost`, `ReminderService`, `StripController`, `UpdateService` +
+  `InstallChannel` + `IUpdater`, the Velopack updater), `Views/` (`QuickAddWindow` the
   palette, `StripWindow` + `DigestCard` the strip and its start-up summary, `MainWindow` (title bar with back/forward and
   tabs; browser-style history via Core `Navigation/History`, pages changing through `SlideFade`) with
   `TasksView` (the list), `KanbanView` (the board, hand-rolled drag) and `SettingsPage`; a task opens full view

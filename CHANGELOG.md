@@ -39,5 +39,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A strip stranded off-screen (monitor unplugged, scaling changed) walks back by the shortest route
 - The strip keeps to the edge when the taskbar, or a docked bar like perch's sidebar, changes size
 - Settings in tidy cards, centred like the task list
+- Updates itself: an hourly look for a new version, "Check for updates" in the tray, and Update now in Settings → About
+- An x64 copy on an ARM64 PC offers to switch to the native build (same tasks, less emulation)
+- Settings → About says what you're running: architecture, install type and update channel
 
 ---
