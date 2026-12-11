@@ -84,7 +84,8 @@ internal sealed class ReminderService : IDisposable
         Reschedule();
     }
 
-    private void Reschedule()
+    /// <summary>Re-arms the timer for the next reminder (after the store or the reminder settings change).</summary>
+    public void Reschedule()
     {
         _timer.Stop();
         AppSettings s = _settings();

@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Serialization;
 using Remembar.Store;
 
@@ -114,6 +114,14 @@ public sealed class TodoStore
         if (removed == 0) return false;
         Commit();
         return true;
+    }
+
+    /// <summary>Deletes every item matching <paramref name="match"/> in one save. Returns how many went.</summary>
+    public int DeleteWhere(Func<TodoItem, bool> match)
+    {
+        int removed = _items.RemoveAll(t => match(t));
+        if (removed > 0) Commit();
+        return removed;
     }
 
     /// <summary>Records reminder keys as shown (and clears fired snoozes) in one save, without bumping

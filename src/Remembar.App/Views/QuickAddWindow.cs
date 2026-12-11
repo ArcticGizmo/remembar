@@ -9,6 +9,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using Remembar.App.Services;
 using Remembar.Parsing;
 using Remembar.Platform;
 using Remembar.Settings;
@@ -31,8 +32,7 @@ internal sealed class QuickAddWindow : Window
 {
     private const double PaletteWidth = 600;
 
-    private readonly TodoStore _store;
-    private readonly Func<AppSettings> _settings;
+    private readonly IAppShell _shell;
     private readonly IForegroundActivator _activator;
     private readonly ICursorLocator _cursor;
 
@@ -54,10 +54,9 @@ internal sealed class QuickAddWindow : Window
     private int _selected = -1;
     private string? _justAdded;
 
-    public QuickAddWindow(TodoStore store, Func<AppSettings> settings, IForegroundActivator activator, ICursorLocator cursor)
+    public QuickAddWindow(IAppShell shell, IForegroundActivator activator, ICursorLocator cursor)
     {
-        _store = store;
-        _settings = settings;
+        _shell = shell;
         _activator = activator;
         _cursor = cursor;
 
@@ -128,22 +127,29 @@ internal sealed class QuickAddWindow : Window
         {
             FontSize = 11.5,
             Foreground = Brush(ThemeTokens.TextFaint),
-            Text = "Enter add · ↑↓ select · Ctrl+Enter done · Ctrl+Del delete · Esc close",
+            Text = "Enter add · ↑↓ select · Ctrl+Enter done · Ctrl+E edit · Ctrl+Del delete",
             TextTrimming = TextTrimming.CharacterEllipsis,
             Margin = new Thickness(0, 0, 12, 0),
         };
+        Button openButton = Ui.IconButton(Icons.OpenWindow, "Open Remembar", () => _shell.OpenWindow(MainPage.Todos, SelectedId()), 15);
+        Button settingsButton = Ui.IconButton(Icons.Settings, "Settings", () => _shell.OpenWindow(MainPage.Settings), 15);
+        openButton.Margin = new Thickness(8, 0, 0, 0);
         var footer = new Border
         {
             BorderBrush = Brush(ThemeTokens.Separator),
             BorderThickness = new Thickness(0, 1, 0, 0),
-            Padding = new Thickness(16, 8),
+            Padding = new Thickness(16, 4, 8, 4),
             Child = new Grid
             {
-                ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-                Children = { hints, _counts },
+                ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto,Auto"),
+                Children = { hints, _counts, openButton, settingsButton },
             },
         };
+        _counts.VerticalAlignment = VerticalAlignment.Center;
+        hints.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(_counts, 1);
+        Grid.SetColumn(openButton, 2);
+        Grid.SetColumn(settingsButton, 3);
 
         var top = new StackPanel { Children = { _input, chipRow } };
         var separator = new Border { Height = 1, Background = Brush(ThemeTokens.Separator) };
@@ -175,7 +181,8 @@ internal sealed class QuickAddWindow : Window
             // Reused: closing (Alt+F4) just hides it. The app's shutdown closes it for real.
             if (!AllowClose) { e.Cancel = true; Dismiss(); }
         };
-        _store.Changed += () => { if (IsVisible) Refresh(); };
+        _shell.Store.Changed += () => { if (IsVisible) Refresh(); };
+        _shell.SettingsChanged += () => { if (IsVisible) Refresh(); };
     }
 
     /// <summary>Headless render only: poses typed text and a selection without a keyboard.</summary>
@@ -191,7 +198,7 @@ internal sealed class QuickAddWindow : Window
     public bool AllowClose { get; set; }
 
     // Token brushes are mutated in place on a theme swap, so holding the instance keeps it live.
-    private static IBrush Brush(string token) => (IBrush?)ThemeManager.Current?.Brush(token) ?? Brushes.Transparent;
+    private static IBrush Brush(string token) => Ui.Brush(token);
 
     // ── Showing ───────────────────────────────────────────────────────────────────────────────────────────
 
@@ -217,7 +224,8 @@ internal sealed class QuickAddWindow : Window
         Position = new PixelPoint(area.X + (area.Width - width) / 2, area.Y + (int)(area.Height * 0.18));
     }
 
-    private void Dismiss()
+    /// <summary>Hides the palette (Esc, clicking away, or handing over to the main window).</summary>
+    public void Dismiss()
     {
         if (!IsVisible) return;
         _selected = -1;
@@ -331,12 +339,12 @@ internal sealed class QuickAddWindow : Window
 
     private void RebuildList()
     {
-        AppSettings s = _settings();
+        AppSettings s = _shell.Settings;
         DateTime now = DateTime.Now;
         DateOnly today = DateOnly.FromDateTime(now);
         string? selectedId = _selected >= 0 && _selected < _rows.Count ? _rows[_selected].Item.Id : null;
 
-        _rows = TodoBuckets.Ordered(_store.All, now, s.DefaultReminderMinutes, s.AllDayReminderTime);
+        _rows = TodoBuckets.Ordered(_shell.Store.All, now, s.DefaultReminderMinutes, s.AllDayReminderTime);
         _list.Children.Clear();
         _rowViews.Clear();
 
@@ -377,7 +385,7 @@ internal sealed class QuickAddWindow : Window
         _selected = focusId is null ? -1 : _rows.FindIndex(r => r.Item.Id == focusId);
         PaintSelection();
 
-        BucketCounts c = TodoBuckets.Count(_store.All, now, s.DefaultReminderMinutes, s.AllDayReminderTime);
+        BucketCounts c = TodoBuckets.Count(_shell.Store.All, now, s.DefaultReminderMinutes, s.AllDayReminderTime);
         _counts.Text = c.Total == 0 ? "" : $"{c.Overdue} overdue · {c.Upcoming} coming up · {c.Other} later";
     }
 
@@ -439,6 +447,7 @@ internal sealed class QuickAddWindow : Window
             _selected = index;
             PaintSelection();
             if (e.GetCurrentPoint(row).Properties.IsRightButtonPressed) ShowRowMenu(row, item);
+            else if (e.ClickCount == 2) { _shell.OpenWindow(MainPage.Todos, item.Id); return; }
             _input.Focus();
         };
         return row;
@@ -446,11 +455,13 @@ internal sealed class QuickAddWindow : Window
 
     private void ShowRowMenu(Control anchor, TodoItem item)
     {
+        var editItem = new MenuItem { Header = "Edit…", InputGesture = new KeyGesture(Key.E, KeyModifiers.Control) };
+        editItem.Click += (_, _) => _shell.OpenWindow(MainPage.Todos, item.Id);
         var done = new MenuItem { Header = "Mark done" };
         done.Click += (_, _) => Complete(item.Id);
         var delete = new MenuItem { Header = "Delete" };
         delete.Click += (_, _) => Delete(item.Id);
-        var menu = new ContextMenu { Items = { done, delete } };
+        var menu = new ContextMenu { Items = { editItem, done, delete } };
         menu.Open(anchor);
     }
 
@@ -479,6 +490,10 @@ internal sealed class QuickAddWindow : Window
                 break;
             case Key.Enter:
                 AddFromInput();
+                e.Handled = true;
+                break;
+            case Key.E when ctrl:
+                _shell.OpenWindow(MainPage.Todos, SelectedId());
                 e.Handled = true;
                 break;
             case Key.Delete when ctrl:
@@ -512,7 +527,7 @@ internal sealed class QuickAddWindow : Window
             if (!_dueOverridden) due = null;
         }
 
-        TodoItem item = _store.Add(title, due?.Date, due?.Time);
+        TodoItem item = _shell.Store.Add(title, due?.Date, due?.Time);
         _justAdded = item.Id;
         _input.Text = "";
         _dueOverridden = false;
@@ -524,8 +539,8 @@ internal sealed class QuickAddWindow : Window
     {
         // Keep the selection on the same position, so ctrl+enter can tick through a run of items.
         int keep = _selected;
-        _store.SetCompleted(id, true);
-        CompletedOrDeleted?.Invoke(id);
+        _shell.Store.SetCompleted(id, true);
+        _shell.ItemGone(id);
         _selected = Math.Min(keep, _rows.Count - 1);
         PaintSelection();
     }
@@ -533,12 +548,9 @@ internal sealed class QuickAddWindow : Window
     private void Delete(string id)
     {
         int keep = _selected;
-        _store.Delete(id);
-        CompletedOrDeleted?.Invoke(id);
+        _shell.Store.Delete(id);
+        _shell.ItemGone(id);
         _selected = Math.Min(keep, _rows.Count - 1);
         PaintSelection();
     }
-
-    /// <summary>An item left the list from here; the app withdraws any reminder toast still showing for it.</summary>
-    public event Action<string>? CompletedOrDeleted;
 }

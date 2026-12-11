@@ -87,3 +87,15 @@ public interface ICursorLocator
     /// <summary>The pointer's position, or null if the OS won't say.</summary>
     (int X, int Y)? Position();
 }
+
+/// <summary>
+/// Which Windows virtual desktop a window is on, so the main window can be one-per-desktop: opening it on a desktop
+/// that already has one focuses that one, and opening it on a desktop that doesn't makes a new one there, rather
+/// than dragging you back to wherever the first was opened.
+/// </summary>
+public interface IVirtualDesktops
+{
+    /// <summary>True when <paramref name="hwnd"/> is on the desktop the user is looking at. True as well when the OS
+    /// can't say (no virtual-desktop support, the shell restarting), so the caller falls back to reusing a window.</summary>
+    bool IsOnCurrentDesktop(nint hwnd);
+}

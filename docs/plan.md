@@ -137,7 +137,9 @@ tests/Remembar.Tests           xUnit over Core
    - App: single instance, Velopack bootstrap, tray, theming, toasts with Done/Snooze/Open, startup digest,
      live reminders, run at login on first launch, the palette, and the `Alt+Shift+R` hotkey.
    - `remembar render <dir>` draws the palette headless to PNGs, so UI is checked without a display.
-2. **M2 Full window and settings:**
+   - Installable local builds: `publish.bat [version] [x64|arm64]` (Velopack Setup.exe per architecture).
+2. **M2 Full window and settings:** built (0.2.0, 2026-12-11). One main window per virtual desktop; a cog in the
+   sidebar and the palette footer, and "Settings…" in the tray menu, open Settings.
    - the editor with per-item reminders, and completed history
    - the settings page, including hotkey rebinding and default reminders
 3. **M3 Strip:** the three-counter edge strip, the digest card, full-screen hiding, and placement.

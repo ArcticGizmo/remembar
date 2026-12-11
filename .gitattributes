@@ -2,3 +2,7 @@
 # Windows runners both default it to true). A CRLF shebang fails on macOS/Linux with "bad interpreter", and
 # tools/test-install.ps1 checks the working copy.
 *.sh text eol=lf
+
+# Batch files must stay CRLF: cmd mis-parses labels and goto in an LF .bat.
+*.bat text eol=crlf
+*.cmd text eol=crlf

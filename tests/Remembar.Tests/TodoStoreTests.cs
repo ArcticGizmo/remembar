@@ -78,6 +78,20 @@ public sealed class TodoStoreTests : IDisposable
     }
 
     [Fact]
+    public void DeleteWhere_removes_matches_in_one_change()
+    {
+        TodoStore store = TodoStore.LoadFrom(FilePath);
+        TodoItem a = store.Add("a");
+        store.Add("b");
+        store.SetCompleted(a.Id, true);
+        int changes = 0;
+        store.Changed += () => changes++;
+        Assert.Equal(1, store.DeleteWhere(t => t.Completed));
+        Assert.Equal(1, changes);
+        Assert.Equal(["b"], TodoStore.LoadFrom(FilePath).All.Select(t => t.Title));
+    }
+
+    [Fact]
     public void An_unreadable_file_is_kept_aside_rather_than_overwritten()
     {
         File.WriteAllText(FilePath, "{ not json");

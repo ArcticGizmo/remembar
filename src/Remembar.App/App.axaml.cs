@@ -10,16 +10,18 @@ using Remembar.App.Views;
 using Remembar.Platform;
 using Remembar.Reminders;
 using Remembar.Settings;
+using Remembar.Store;
 using Remembar.Todos;
 
 namespace Remembar.App;
 
 /// <summary>
-/// The tray shell: loads the store and settings, paints with the palette theme, and wires the tray icon, the
-/// quick-add hotkey, the reminder service and the toasts' buttons to the palette and the store. Tray-only; it
-/// outlives its windows (<see cref="ShutdownMode.OnExplicitShutdown"/>).
+/// The tray shell and the windows' <see cref="IAppShell"/>: loads the store and settings, paints with the palette
+/// theme, and wires the tray icon, the quick-add hotkey, the reminder service, the toasts' buttons, the palette
+/// and the per-desktop main windows together. Tray-only; it outlives its windows
+/// (<see cref="ShutdownMode.OnExplicitShutdown"/>).
 /// </summary>
-public sealed class App : Application
+public sealed class App : Application, IAppShell
 {
     private SettingsStore? _settingsStore;
     private AppSettings _settings = new();
@@ -29,8 +31,10 @@ public sealed class App : Application
     private IGlobalHotkey? _hotkey;
     private ReminderService? _reminders;
     private QuickAddWindow? _palette;
+    private MainWindowHost? _windows;
     private TrayIcon? _tray;
-    private NativeMenuItem? _loginItem;
+    private NativeMenuItem? _paletteItem;
+    private string _appliedTheme = "";
 
     internal static string AppVersion =>
         Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
@@ -62,6 +66,7 @@ public sealed class App : Application
 
         // Before any window is built: registers every token brush in Application.Resources.
         ThemeManager.Initialize(this, PaletteCatalog.Find(_settings.Theme) ?? PaletteCatalog.Default);
+        _appliedTheme = _settings.Theme;
 
         // Run at login by default. Seeded once on first run (and the settings file written) so a later opt-out
         // sticks; afterwards an enabled entry is re-asserted, which heals a Run value left pointing at an old
@@ -84,9 +89,9 @@ public sealed class App : Application
         _notifier = PlatformServices.CreateNotifier();
         _notifier.Activated += a => Dispatcher.UIThread.Post(() => OnNotification(a));
 
-        _palette = new QuickAddWindow(_store, () => _settings,
-            PlatformServices.CreateForegroundActivator(), PlatformServices.CreateCursorLocator());
-        _palette.CompletedOrDeleted += id => _notifier.RemoveReminder(id);
+        IForegroundActivator activator = PlatformServices.CreateForegroundActivator();
+        _palette = new QuickAddWindow(this, activator, PlatformServices.CreateCursorLocator());
+        _windows = new MainWindowHost(() => new MainWindow(this), PlatformServices.CreateVirtualDesktops(), activator);
 
         BuildTray();
 
@@ -94,23 +99,83 @@ public sealed class App : Application
         _reminders.Ticked += OnTick;
         _reminders.Start(); // the startup digest, then live reminders
 
-        RegisterHotkey();
+        RegisterHotkey(_settings.QuickAddHotkey, notifyOnFailure: true);
         Program.Instance?.OnActivated(() => Dispatcher.UIThread.Post(ShowPalette));
     }
 
-    private void ShowPalette() => _palette?.ShowPalette();
+    // ── IAppShell ─────────────────────────────────────────────────────────────────────────────────────────
 
-    private void RegisterHotkey()
+    TodoStore IAppShell.Store => _store!;
+    AppSettings IAppShell.Settings => _settings;
+    IStartupManager IAppShell.Startup => _startup!;
+    string IAppShell.DataFolder => StateDirectory.Path;
+
+    public event Action? SettingsChanged;
+
+    public void SaveSettings()
+    {
+        _settingsStore?.Save(_settings);
+        if (_settings.Theme != _appliedTheme && PaletteCatalog.Find(_settings.Theme) is { } palette)
+        {
+            ThemeManager.Current?.Apply(palette);
+            _appliedTheme = _settings.Theme;
+        }
+        _reminders?.Reschedule(); // default reminders or the all-day time may have moved the next deadline
+        SettingsChanged?.Invoke();
+    }
+
+    public bool TrySetHotkey(HotkeyChord chord)
+    {
+        HotkeyChord previous = _settings.QuickAddHotkey;
+        if (RegisterHotkey(chord, notifyOnFailure: false))
+        {
+            _settings.QuickAddHotkey = chord;
+            UpdateTrayLabels();
+            SaveSettings();
+            return true;
+        }
+        RegisterHotkey(previous, notifyOnFailure: false);
+        return false;
+    }
+
+    public void SuspendHotkey()
+    {
+        _hotkey?.Dispose();
+        _hotkey = null;
+    }
+
+    public void ResumeHotkey()
+    {
+        if (_hotkey is null) RegisterHotkey(_settings.QuickAddHotkey, notifyOnFailure: false);
+    }
+
+    public void ShowPalette() => _palette?.ShowPalette();
+
+    public void OpenWindow(MainPage page, string? itemId = null)
+    {
+        _palette?.Dismiss();
+        _windows?.Open(page, itemId);
+    }
+
+    public void ItemGone(string id) => _notifier?.RemoveReminder(id);
+
+    // ── Hotkey ────────────────────────────────────────────────────────────────────────────────────────────
+
+    private bool RegisterHotkey(HotkeyChord chord, bool notifyOnFailure)
     {
         _hotkey?.Dispose();
         _hotkey = PlatformServices.CreateGlobalHotkey();
-        HotkeyChord chord = _settings.QuickAddHotkey;
-        if (!_hotkey.Register(chord, () => Dispatcher.UIThread.Post(ShowPalette)))
+        if (_hotkey.Register(chord, () => Dispatcher.UIThread.Post(ShowPalette))) return true;
+
+        _hotkey.Dispose();
+        _hotkey = null;
+        if (notifyOnFailure)
         {
             _notifier?.ShowInfo("Shortcut unavailable",
-                $"{chord.Display()} is taken by another app. Click the Remembar tray icon to add to-dos instead.",
+                $"{chord.Display()} is taken by another app. Pick another in Remembar's settings.",
                 tag: "hotkey");
         }
+        return false;
     }
 
     // ── Notifications ─────────────────────────────────────────────────────────────────────────────────────
@@ -127,8 +192,12 @@ public sealed class App : Application
                 DateTime until = SnoozeChoices.Resolve(a.SnoozeChoice, DateTime.Now, _settings.AllDayReminderTime);
                 _store.Snooze(snoozeId, until.ToUniversalTime());
                 break;
+            case NotificationActions.Open when a.TodoId is { } openId && _store.Get(openId) is { Completed: false }:
+                // A reminder's body: open that item in the full window.
+                OpenWindow(MainPage.Todos, openId);
+                break;
             default:
-                ShowPalette();
+                ShowPalette(); // the digest, or an item since completed
                 break;
         }
     }
@@ -138,16 +207,14 @@ public sealed class App : Application
     private void BuildTray()
     {
         var header = new NativeMenuItem($"Remembar {AppVersion}{(DevChrome.Active ? " (dev)" : "")}") { IsEnabled = false };
-        var open = new NativeMenuItem($"Add or view to-dos\t{_settings.QuickAddHotkey.Display()}");
-        open.Click += (_, _) => Dispatcher.UIThread.Post(ShowPalette);
+        _paletteItem = new NativeMenuItem();
+        _paletteItem.Click += (_, _) => Dispatcher.UIThread.Post(ShowPalette);
+        var open = new NativeMenuItem("Open Remembar");
+        open.Click += (_, _) => Dispatcher.UIThread.Post(() => OpenWindow(MainPage.Todos));
         var digest = new NativeMenuItem("Show today's summary");
         digest.Click += (_, _) => Dispatcher.UIThread.Post(ShowDigestOrNothingDue);
-        _loginItem = new NativeMenuItem("Start with Windows")
-        {
-            ToggleType = MenuItemToggleType.CheckBox,
-            IsChecked = _startup?.IsEnabled ?? false,
-        };
-        _loginItem.Click += (_, _) => Dispatcher.UIThread.Post(ToggleLogin);
+        var settings = new NativeMenuItem("Settings…");
+        settings.Click += (_, _) => Dispatcher.UIThread.Post(() => OpenWindow(MainPage.Settings));
         var exit = new NativeMenuItem("Exit");
         exit.Click += (_, _) => (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
 
@@ -158,12 +225,20 @@ public sealed class App : Application
             IsVisible = true,
             Menu = new NativeMenu
             {
-                header, new NativeMenuItemSeparator(), open, digest, new NativeMenuItemSeparator(), _loginItem,
-                new NativeMenuItemSeparator(), exit,
+                header, new NativeMenuItemSeparator(),
+                _paletteItem, open, digest, new NativeMenuItemSeparator(),
+                settings, new NativeMenuItemSeparator(),
+                exit,
             },
         };
         _tray.Clicked += (_, _) => Dispatcher.UIThread.Post(ShowPalette);
         TrayIcon.SetIcons(this, new TrayIcons { _tray });
+        UpdateTrayLabels();
+    }
+
+    private void UpdateTrayLabels()
+    {
+        if (_paletteItem is not null) _paletteItem.Header = $"Quick add\t{_settings.QuickAddHotkey.Display()}";
     }
 
     private void ShowDigestOrNothingDue()
@@ -174,18 +249,7 @@ public sealed class App : Application
         else _reminders.ShowDigest(DateTime.Now);
     }
 
-    private void ToggleLogin()
-    {
-        if (_startup is null || _loginItem is null) return;
-        bool want = !_startup.IsEnabled;
-        _startup.SetEnabled(want);
-        _loginItem.IsChecked = _startup.IsEnabled;
-        // StartupManager refuses to register a build-tree copy (it would hijack login from the installed one).
-        if (want && !_startup.IsEnabled)
-            _notifier?.ShowInfo("Not an installed copy", "Only an installed Remembar can start with Windows.", tag: "login");
-    }
-
-    // Bucket counts shift with the clock, so the tooltip refreshes on every reminder tick (and store change).
+    // Bucket counts shift with the clock, so the tooltip and open windows refresh on every reminder tick.
     private void OnTick()
     {
         if (_store is null) return;
@@ -197,12 +261,14 @@ public sealed class App : Application
                 : $"Remembar: {c.Overdue} overdue · {c.Upcoming} coming up · {c.Other} later";
         }
         if (_palette is { IsVisible: true }) _palette.Refresh();
+        _windows?.RefreshAll();
     }
 
     private void Teardown()
     {
         _hotkey?.Dispose();
         _reminders?.Dispose();
+        _windows?.CloseAll();
         if (_palette is not null) { _palette.AllowClose = true; _palette.Close(); }
         if (_tray is not null) _tray.IsVisible = false;
     }

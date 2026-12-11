@@ -13,8 +13,10 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
 - `src/Remembar.Platform.Windows/`: Win32 implementations of the Core interfaces (hotkey, run-at-login,
   foreground activation, cursor).
 - `src/Remembar.App/`: the head (exe **`remembar`**). `Program` (Velopack + single instance + `render`),
-  `App.axaml.cs` (tray/hotkey/toast wiring), `PlatformServices` (composition root), `Views/QuickAddWindow`,
-  `Services/ReminderService`, `Notifications/WindowsToastNotifier`, `Rendering/HeadlessRenderer`.
+  `App.axaml.cs` (tray/hotkey/toast wiring, and the windows' `IAppShell`), `PlatformServices` (composition root),
+  `Services/` (`IAppShell`, `MainWindowHost`, `ReminderService`), `Views/` (`QuickAddWindow` the palette,
+  `MainWindow` with `TodosPage`/`ItemEditor`/`CompletedPage`/`SettingsPage`, `ReminderListEditor`, and `Ui`: token
+  brushes, vector `Icons`, shared control shapes), `Notifications/WindowsToastNotifier`, `Rendering/HeadlessRenderer`.
 - `tests/Remembar.Tests/`: xUnit over Core.
 - `tools/IconGen`: regenerates `Assets/icon.{png,ico}`, `tray.png` and `landing-icon.png` from `remembar.svg`
   (`tools\gen-icons.cmd`).
@@ -31,6 +33,8 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
   the PNGs. It draws offscreen, redirects the state directory to a temp folder, and runs before the
   single-instance claim, so it never touches a running tray. Add a pose to `HeadlessRenderer` for any new
   surface or state. Don't start the tray, send keystrokes or take screenshots unless the user asks.
+- **Build and render in Release (`-c Release`) when checking your work.** The user often has the Debug dev tray
+  running from `run.bat`, which locks `bin\Debug`; Release builds to its own folder. Never stop their process.
 - Package: `publish.bat [version] [x64|arm64]` publishes a self-contained single-file build and packs it with
   Velopack (`vpk`, pinned in `.config/dotnet-tools.json`) into `releases\`: `Remembar-win-Setup.exe` (x64, the
   default `win` channel) or `Remembar-win-arm64-Setup.exe` (`win-arm64` channel), the portable zips, the update
@@ -41,6 +45,18 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
   single-instance names, and tints its icons pink, so it runs beside an installed copy.
 
 ## Conventions
+
+- **Windows talk to the app through `IAppShell`**, never `App` directly: the store, settings, `SaveSettings()`
+  (persists and applies live: theme, reminder schedule), hotkey rebinding, and opening the palette or a window. The
+  headless renderer supplies a fake shell; that's what keeps every window renderable offscreen.
+- **The main window is one per virtual desktop** (`MainWindowHost`, via the documented `IVirtualDesktopManager`):
+  opening it focuses the window on the current desktop, or creates one there. Never activate a window on another
+  desktop (Windows would switch to it). Every instance shares the one store, so subscribe to `Store.Changed` and
+  unsubscribe when the window closes.
+- **Icons are vector paths** (`Views/Icons`, Material Design, 24-unit grid) via `Ui.Icon`, never emoji or symbol
+  fonts.
+- **In .NET custom date formats `t` is the AM/PM letter, not the time.** Use the culture's `ShortTimePattern` (see
+  `ItemEditor.Stamp`).
 
 - **Remembar is the single source of truth for its items.** Other tools (the CLI, perch) go through the
   running tray, never `todos.json` directly. All state resolves through `StateDirectory`

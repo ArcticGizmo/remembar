@@ -1,7 +1,9 @@
 using ArcticGizmo.Avalonia.Palette;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Threading;
+using Remembar.App.Services;
 using Remembar.App.Views;
 using Remembar.Platform;
 using Remembar.Settings;
@@ -11,9 +13,10 @@ using Remembar.Todos;
 namespace Remembar.App.Rendering;
 
 /// <summary>
-/// <c>remembar render &lt;outDir&gt; [themeId]</c>: draws the UI offscreen (Avalonia headless + Skia) to PNGs, so
-/// a change is checked without a display. Nothing appears on screen, no hotkey, tray or toast is touched, and
-/// the state directory is redirected to a throwaway folder, so a real to-do list is never read or written.
+/// <c>remembar render &lt;outDir&gt; [themeId]</c>: draws every window offscreen (Avalonia headless + Skia) to PNGs,
+/// so a UI change is checked without a display. Nothing appears on screen; no hotkey, tray or toast is touched;
+/// the state directory is redirected to a throwaway folder, so a real to-do list is never read or written; and it
+/// runs before the single-instance claim, so a running tray is never poked.
 /// </summary>
 internal static class HeadlessRenderer
 {
@@ -30,29 +33,49 @@ internal static class HeadlessRenderer
 
         ThemeManager.Initialize(Application.Current!, PaletteCatalog.Find(themeId ?? "aurora-dark") ?? PaletteCatalog.Default);
 
-        TodoStore store = SampleStore();
-        var settings = new AppSettings();
-        var palette = new QuickAddWindow(store, () => settings, new NoActivator(), new NoCursor());
+        var shell = new RenderShell(SampleStore());
+
+        // The palette
+        var palette = new QuickAddWindow(shell, new NoActivator(), new NoCursor());
         palette.ShowPalette();
-
         Capture(palette, outDir, "palette_list.png");
-
         palette.PoseForRender("call Bob friday at 3", selected: 1);
         Capture(palette, outDir, "palette_typing_timed.png");
-
         palette.PoseForRender("renew rego on the 14th", selected: -1);
         Capture(palette, outDir, "palette_typing_allday.png");
 
-        foreach (TodoItem item in store.All.ToList()) store.Delete(item.Id);
+        // The main window, page by page
+        var main = new MainWindow(shell);
+        main.Navigate(MainPage.Todos);
+        main.Show();
+        Capture(main, outDir, "main_todos.png");
+        main.Navigate(MainPage.Todos, shell.Store.All.First(t => t.DueTime is not null).Id);
+        Capture(main, outDir, "main_todos_editing_timed.png");
+        TodoItem custom = shell.Store.All.First(t => t.Title.StartsWith("Renew"));
+        main.Navigate(MainPage.Todos, custom.Id);
+        Capture(main, outDir, "main_todos_editing_custom_reminders.png");
+        main.Navigate(MainPage.Completed);
+        Capture(main, outDir, "main_completed.png");
+        main.Navigate(MainPage.Settings);
+        Capture(main, outDir, "main_settings.png");
+        main.Close();
+
+        // Empty states
+        shell.Store.DeleteWhere(_ => true);
         palette.PoseForRender("", selected: -1);
         Capture(palette, outDir, "palette_empty.png");
+        var empty = new MainWindow(shell);
+        empty.Navigate(MainPage.Todos);
+        empty.Show();
+        Capture(empty, outDir, "main_todos_empty.png");
+        empty.Close();
 
         palette.AllowClose = true;
         palette.Close();
         return 0;
     }
 
-    private static void Capture(QuickAddWindow window, string outDir, string name)
+    private static void Capture(Window window, string outDir, string name)
     {
         Dispatcher.UIThread.RunJobs();
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
@@ -70,13 +93,40 @@ internal static class HeadlessRenderer
         TodoStore store = TodoStore.Load();
         DateOnly today = DateOnly.FromDateTime(DateTime.Now);
         store.Add("Send invoice to Acme", today.AddDays(-1));
-        store.Add("Renew car registration", today);
+        TodoItem rego = store.Add("Renew car registration", today);
+        store.Update(rego.Id, t => t.ReminderMinutes = [3 * 1440, 1440, 60]);
         store.Add("Stand-up notes", today, new TimeOnly(23, 30));
-        store.Add("Call Bob about the release", today.AddDays(2), new TimeOnly(15, 0));
+        TodoItem bob = store.Add("Call Bob about the release", today.AddDays(2), new TimeOnly(15, 0));
+        store.Update(bob.Id, t => t.Notes = "Confirm the date for the 0.2 release and who writes the notes.");
         store.Add("Book dentist", today.AddDays(9));
         TodoItem notes = store.Add("Read the Avalonia 12 migration notes");
         store.Update(notes.Id, t => t.Notes = "Especially the WindowDecorations rename");
+        foreach (string done in (string[])["Water the plants", "Pay the power bill", "Reply to Sam"])
+            store.SetCompleted(store.Add(done).Id, true);
         return store;
+    }
+
+    /// <summary>The app as the windows see it, minus everything that would touch the OS.</summary>
+    private sealed class RenderShell(TodoStore store) : IAppShell
+    {
+        public TodoStore Store { get; } = store;
+        public AppSettings Settings { get; } = new();
+        public IStartupManager Startup { get; } = new NoStartup();
+        public string DataFolder => StateDirectory.Path;
+        public event Action? SettingsChanged;
+        public void SaveSettings() => SettingsChanged?.Invoke();
+        public bool TrySetHotkey(HotkeyChord chord) { Settings.QuickAddHotkey = chord; return true; }
+        public void SuspendHotkey() { }
+        public void ResumeHotkey() { }
+        public void ShowPalette() { }
+        public void OpenWindow(MainPage page, string? itemId = null) { }
+        public void ItemGone(string id) { }
+    }
+
+    private sealed class NoStartup : IStartupManager
+    {
+        public bool IsEnabled => true;
+        public void SetEnabled(bool enabled) { }
     }
 
     private sealed class NoActivator : IForegroundActivator

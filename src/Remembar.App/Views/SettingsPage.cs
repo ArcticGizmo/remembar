@@ -1,0 +1,236 @@
+using System.Diagnostics;
+using System.Globalization;
+using ArcticGizmo.Avalonia.Palette;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Remembar.App.Services;
+using Remembar.Platform;
+
+namespace Remembar.App.Views;
+
+/// <summary>
+/// Settings: the quick-add shortcut, default reminders and the all-day time, start-up behaviour, theme, and where
+/// the data lives. Every control saves on change through <see cref="IAppShell.SaveSettings"/>, which applies it
+/// live (no Save button).
+/// </summary>
+internal sealed class SettingsPage : ScrollViewer
+{
+    private readonly IAppShell _shell;
+
+    public SettingsPage(IAppShell shell)
+    {
+        _shell = shell;
+        HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled;
+        var s = shell.Settings;
+
+        // Quick add
+        var hotkey = new HotkeyBox(shell);
+
+        // Reminders
+        var defaults = new ReminderListEditor(s.DefaultReminderMinutes, list =>
+        {
+            s.DefaultReminderMinutes = list;
+            shell.SaveSettings();
+        });
+        var allDay = new TimePicker
+        {
+            SelectedTime = s.AllDayReminderTime.ToTimeSpan(),
+            MinuteIncrement = 15,
+            ClockIdentifier = CultureInfo.CurrentCulture.DateTimeFormat.ShortTimePattern.Contains('H') ? "24HourClock" : "12HourClock",
+        };
+        allDay.SelectedTimeChanged += (_, _) =>
+        {
+            if (allDay.SelectedTime is not { } t) return;
+            s.AllDayReminderTime = TimeOnly.FromTimeSpan(t);
+            shell.SaveSettings();
+        };
+
+        // Start-up
+        var login = new CheckBox { Content = "Start Remembar when I sign in to Windows", IsChecked = shell.Startup.IsEnabled };
+        var loginNote = Ui.Muted("Only an installed copy can start with Windows.", 11.5);
+        loginNote.IsVisible = false;
+        login.IsCheckedChanged += (_, _) =>
+        {
+            bool want = login.IsChecked == true;
+            shell.Startup.SetEnabled(want);
+            bool actual = shell.Startup.IsEnabled;
+            loginNote.IsVisible = want && !actual;
+            if (actual != want) login.IsChecked = actual;
+        };
+        var digest = new CheckBox { Content = "Show a summary of what's due when Remembar starts", IsChecked = s.StartupDigest };
+        digest.IsCheckedChanged += (_, _) => { s.StartupDigest = digest.IsChecked == true; shell.SaveSettings(); };
+
+        // Appearance
+        var palettes = PaletteCatalog.All.ToList();
+        var theme = new ComboBox
+        {
+            ItemsSource = palettes.Select(p => $"{p.Name} · {(p.IsDark ? "Dark" : "Light")}").ToList(),
+            SelectedIndex = Math.Max(0, palettes.FindIndex(p => p.Id == s.Theme)),
+            Width = 260,
+        };
+        theme.SelectionChanged += (_, _) =>
+        {
+            if (theme.SelectedIndex < 0) return;
+            s.Theme = palettes[theme.SelectedIndex].Id;
+            shell.SaveSettings();
+        };
+
+        // About
+        var folder = new TextBlock
+        {
+            Text = shell.DataFolder,
+            FontSize = 12,
+            Foreground = Ui.Brush(ThemeTokens.TextMuted),
+            TextTrimming = TextTrimming.PrefixCharacterEllipsis, // a path keeps its tail (perch's rule)
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var openFolder = Ui.TextButton("Open folder", () =>
+        {
+            try { Process.Start(new ProcessStartInfo(shell.DataFolder) { UseShellExecute = true }); }
+            catch (Exception ex) { Diagnostics.Swallowed(ex, "SettingsPage.OpenFolder"); }
+        });
+
+        Content = new StackPanel
+        {
+            Margin = new Thickness(28, 18, 28, 28),
+            MaxWidth = 640,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Spacing = 6,
+            Children =
+            {
+                Ui.Heading("Settings"),
+                Ui.Caption("Quick add"),
+                Row("Shortcut", hotkey),
+                Ui.Muted("Opens the quick-add palette from anywhere. Click the box, then press the new keys.", 11.5),
+                Ui.Caption("Reminders"),
+                Ui.Muted("Every to-do gets these unless you give it its own.", 11.5),
+                defaults,
+                Row("All-day items remind at", allDay),
+                Ui.Muted("An all-day to-do counts its reminders back from this time on its due date, so “1 day before” fires at this time the day before.", 11.5),
+                Ui.Caption("Start-up"),
+                login,
+                loginNote,
+                digest,
+                Ui.Caption("Appearance"),
+                Row("Theme", theme),
+                Ui.Caption("About"),
+                Ui.Muted($"Remembar {App.AppVersion}{(DevChrome.Active ? " (dev build)" : "")}"),
+                new DockPanel { Children = { Dock(openFolder, Avalonia.Controls.Dock.Right), folder } },
+            },
+        };
+    }
+
+    private static Control Row(string label, Control control) => new StackPanel
+    {
+        Orientation = Orientation.Horizontal,
+        Spacing = 12,
+        Margin = new Thickness(0, 2),
+        Children =
+        {
+            new TextBlock { Text = label, Width = 170, VerticalAlignment = VerticalAlignment.Center, Foreground = Ui.Brush(ThemeTokens.TextPrimary) },
+            control,
+        },
+    };
+
+    private static Control Dock(Control c, Dock dock)
+    {
+        DockPanel.SetDock(c, dock);
+        c.Margin = new Thickness(12, 0, 0, 0);
+        return c;
+    }
+}
+
+/// <summary>
+/// A press-to-capture shortcut box. Click it and it says "Press a shortcut…"; the next chord with Ctrl, Alt or Win
+/// becomes the quick-add shortcut (Esc cancels). The global hotkey is released while capturing, so pressing the
+/// current chord here isn't swallowed by it. A chord another app owns is refused with a message, keeping the old one.
+/// </summary>
+internal sealed class HotkeyBox : StackPanel
+{
+    private readonly IAppShell _shell;
+    private readonly Button _box;
+    private readonly TextBlock _error;
+    private bool _capturing;
+
+    public HotkeyBox(IAppShell shell)
+    {
+        _shell = shell;
+        Orientation = Orientation.Horizontal;
+        Spacing = 8;
+        _box = new Button { MinWidth = 160, HorizontalContentAlignment = HorizontalAlignment.Center };
+        _error = new TextBlock { Foreground = Ui.Brush(ThemeTokens.Danger), FontSize = 12, VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
+        Button reset = Ui.IconButton(Icons.Undo, $"Reset to {HotkeyChord.DefaultQuickAdd.Display()}", () => Apply(HotkeyChord.DefaultQuickAdd), 14);
+
+        _box.Click += (_, _) => Begin();
+        _box.KeyDown += OnKey;
+        _box.LostFocus += (_, _) => End();
+        Children.Add(_box);
+        Children.Add(reset);
+        Children.Add(_error);
+        Show();
+    }
+
+    private void Show() => _box.Content = _capturing ? "Press a shortcut…" : _shell.Settings.QuickAddHotkey.Display();
+
+    private void Begin()
+    {
+        if (_capturing) return;
+        _capturing = true;
+        _error.IsVisible = false;
+        _shell.SuspendHotkey();
+        Show();
+    }
+
+    private void End()
+    {
+        if (!_capturing) return;
+        _capturing = false;
+        _shell.ResumeHotkey();
+        Show();
+    }
+
+    private void OnKey(object? sender, KeyEventArgs e)
+    {
+        if (!_capturing) return;
+        e.Handled = true;
+        if (e.Key == Key.Escape) { End(); return; }
+
+        HotkeyModifiers mods = HotkeyModifiers.None;
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Control)) mods |= HotkeyModifiers.Control;
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Alt)) mods |= HotkeyModifiers.Alt;
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Shift)) mods |= HotkeyModifiers.Shift;
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Meta)) mods |= HotkeyModifiers.Win;
+
+        if (ToHotkeyKey(e.Key) is not { } key) return; // a lone modifier, or a key a shortcut can't use: keep waiting
+        if ((mods & (HotkeyModifiers.Control | HotkeyModifiers.Alt | HotkeyModifiers.Win)) == 0)
+        {
+            _error.Text = "Include Ctrl, Alt or Win";
+            _error.IsVisible = true;
+            return;
+        }
+        _capturing = false;
+        Apply(new HotkeyChord(mods, key));
+    }
+
+    private void Apply(HotkeyChord chord)
+    {
+        _capturing = false;
+        bool ok = _shell.TrySetHotkey(chord); // re-registers (old chord kept on failure)
+        _error.Text = ok ? "" : $"{chord.Display()} is taken by another app";
+        _error.IsVisible = !ok;
+        Show();
+    }
+
+    // Letters, digits, F1–F12 and Space: the keys HotkeyKey covers. Avalonia's ranges are contiguous like ours.
+    private static HotkeyKey? ToHotkeyKey(Key key) => key switch
+    {
+        >= Key.A and <= Key.Z => HotkeyKey.A + (key - Key.A),
+        >= Key.D0 and <= Key.D9 => HotkeyKey.D0 + (key - Key.D0),
+        >= Key.F1 and <= Key.F12 => HotkeyKey.F1 + (key - Key.F1),
+        Key.Space => HotkeyKey.Space,
+        _ => null,
+    };
+}

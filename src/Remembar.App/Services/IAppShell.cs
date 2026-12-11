@@ -1,0 +1,51 @@
+using Remembar.Platform;
+using Remembar.Settings;
+using Remembar.Todos;
+
+namespace Remembar.App.Services;
+
+/// <summary>The pages of the main window.</summary>
+public enum MainPage { Todos, Completed, Settings }
+
+/// <summary>
+/// What the windows need from the app: the shared store and settings, and the app-wide actions (apply settings,
+/// rebind the hotkey, open the palette or a main window). <see cref="App"/> implements it; the headless renderer
+/// supplies a fake, so every window can be posed offscreen without a tray, hotkey or toast.
+/// </summary>
+internal interface IAppShell
+{
+    TodoStore Store { get; }
+
+    /// <summary>The live settings object. Edit it, then call <see cref="SaveSettings"/>.</summary>
+    AppSettings Settings { get; }
+
+    IStartupManager Startup { get; }
+
+    /// <summary>Where the to-do list and settings live, for Settings → About.</summary>
+    string DataFolder { get; }
+
+    /// <summary>Persists <see cref="Settings"/> and applies what changed (theme, reminder schedule, labels), then
+    /// raises <see cref="SettingsChanged"/>.</summary>
+    void SaveSettings();
+
+    event Action? SettingsChanged;
+
+    /// <summary>Registers <paramref name="chord"/> as the quick-add shortcut and saves it. False (and the old chord
+    /// kept) when the OS refuses it because another app owns it.</summary>
+    bool TrySetHotkey(HotkeyChord chord);
+
+    /// <summary>Releases the global shortcut while a new one is being typed, so pressing the current chord in the
+    /// capture box isn't swallowed by the hotkey. <see cref="ResumeHotkey"/> puts it back.</summary>
+    void SuspendHotkey();
+
+    void ResumeHotkey();
+
+    void ShowPalette();
+
+    /// <summary>Opens the main window on this virtual desktop (reusing the one already here, if any) at
+    /// <paramref name="page"/>, optionally with <paramref name="itemId"/> selected.</summary>
+    void OpenWindow(MainPage page, string? itemId = null);
+
+    /// <summary>An item was completed or deleted from a window: withdraw any reminder toast still showing for it.</summary>
+    void ItemGone(string id);
+}

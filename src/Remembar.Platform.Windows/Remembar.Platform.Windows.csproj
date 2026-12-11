@@ -10,6 +10,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Remembar.Platform.Windows</RootNamespace>
     <AssemblyName>Remembar.Platform.Windows</AssemblyName>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
   </PropertyGroup>
 
   <ItemGroup>

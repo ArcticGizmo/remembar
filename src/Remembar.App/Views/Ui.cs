@@ -1,0 +1,130 @@
+using ArcticGizmo.Avalonia.Palette;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+
+namespace Remembar.App.Views;
+
+/// <summary>
+/// Small shared builders for the code-built views: palette-token brushes, vector icons, and the few control shapes
+/// used in several places (icon buttons, section headings, labels).
+/// </summary>
+internal static class Ui
+{
+    /// <summary>The live brush for a palette token. Token brushes are mutated in place on a theme swap, so holding
+    /// the instance keeps the control recoloured.</summary>
+    public static IBrush Brush(string token) => (IBrush?)ThemeManager.Current?.Brush(token) ?? Brushes.Transparent;
+
+    /// <summary>A 24-unit vector icon from <see cref="Icons"/>, sized and tinted.</summary>
+    public static PathIcon Icon(string pathData, double size = 16, string token = ThemeTokens.TextMuted) => new()
+    {
+        Data = StreamGeometry.Parse(pathData),
+        Width = size,
+        Height = size,
+        Foreground = Brush(token),
+    };
+
+    /// <summary>A flat, square icon-only button with a tooltip.</summary>
+    public static Button IconButton(string pathData, string tip, Action onClick, double size = 16)
+    {
+        var button = new Button
+        {
+            Content = Icon(pathData, size),
+            Padding = new Thickness(6),
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Cursor = new Cursor(StandardCursorType.Hand),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        ToolTip.SetTip(button, tip);
+        button.Click += (_, _) => onClick();
+        return button;
+    }
+
+    /// <summary>A text button; <paramref name="accent"/> fills it with the accent colour.</summary>
+    public static Button TextButton(string text, Action onClick, bool accent = false, bool danger = false)
+    {
+        var button = new Button
+        {
+            Content = text,
+            Padding = new Thickness(12, 5),
+            Cursor = new Cursor(StandardCursorType.Hand),
+        };
+        if (accent)
+        {
+            button.Background = Brush(ThemeTokens.Accent);
+            button.Foreground = Brush(ThemeTokens.OnAccent);
+        }
+        else if (danger)
+        {
+            button.Foreground = Brush(ThemeTokens.Danger);
+        }
+        button.Click += (_, _) => onClick();
+        return button;
+    }
+
+    public static TextBlock Heading(string text) => new()
+    {
+        Text = text,
+        FontSize = 20,
+        FontWeight = FontWeight.SemiBold,
+        Foreground = Brush(ThemeTokens.TextTitle),
+    };
+
+    /// <summary>A small upper-case caption over a group ("OVERDUE", "REMINDERS").</summary>
+    public static TextBlock Caption(string text, Thickness? margin = null) => new()
+    {
+        Text = text.ToUpperInvariant(),
+        FontSize = 10.5,
+        FontWeight = FontWeight.SemiBold,
+        LetterSpacing = 0.6,
+        Foreground = Brush(ThemeTokens.TextMuted),
+        Margin = margin ?? new Thickness(0, 14, 0, 6),
+    };
+
+    public static TextBlock Muted(string text, double size = 12.5) => new()
+    {
+        Text = text,
+        FontSize = size,
+        Foreground = Brush(ThemeTokens.TextMuted),
+        TextWrapping = TextWrapping.Wrap,
+    };
+
+    /// <summary>A round "mark done" target, filling on hover.</summary>
+    public static Border CheckCircle(Action onClick)
+    {
+        var check = new Border
+        {
+            Width = 16,
+            Height = 16,
+            CornerRadius = new CornerRadius(8),
+            BorderThickness = new Thickness(1.5),
+            BorderBrush = Brush(ThemeTokens.TextMuted),
+            Background = Brushes.Transparent,
+            VerticalAlignment = VerticalAlignment.Center,
+            Cursor = new Cursor(StandardCursorType.Hand),
+        };
+        ToolTip.SetTip(check, "Mark done");
+        check.PointerEntered += (_, _) => check.Background = Brush(ThemeTokens.SuccessBg);
+        check.PointerExited += (_, _) => check.Background = Brushes.Transparent;
+        check.PointerPressed += (_, e) => { e.Handled = true; onClick(); };
+        return check;
+    }
+}
+
+/// <summary>Material Design icon paths (Apache 2.0), all on a 24-unit grid. Vector, so they stay sharp at every
+/// scale and need no emoji or symbol font (perch's lesson: font fallback for glyphs is unreliable).</summary>
+internal static class Icons
+{
+    public const string Settings = "M19.14,12.94c0.04-0.3,0.06-0.61,0.06-0.94c0-0.32-0.02-0.64-0.07-0.94l2.03-1.58c0.18-0.14,0.23-0.41,0.12-0.61l-1.92-3.32c-0.12-0.22-0.37-0.29-0.59-0.22l-2.39,0.96c-0.5-0.38-1.03-0.7-1.62-0.94L14.4,2.81c-0.04-0.24-0.24-0.41-0.48-0.41h-3.84c-0.24,0-0.43,0.17-0.47,0.41L9.25,5.35C8.66,5.59,8.12,5.92,7.63,6.29L5.24,5.33c-0.22-0.08-0.47,0-0.59,0.22L2.74,8.87C2.62,9.08,2.66,9.34,2.86,9.48l2.03,1.58C4.84,11.36,4.8,11.69,4.8,12s0.02,0.64,0.07,0.94l-2.03,1.58c-0.18,0.14-0.23,0.41-0.12,0.61l1.92,3.32c0.12,0.22,0.37,0.29,0.59,0.22l2.39-0.96c0.5,0.38,1.03,0.7,1.62,0.94l0.36,2.54c0.05,0.24,0.24,0.41,0.48,0.41h3.84c0.24,0,0.44-0.17,0.47-0.41l0.36-2.54c0.59-0.24,1.13-0.56,1.62-0.94l2.39,0.96c0.22,0.08,0.47,0,0.59-0.22l1.92-3.32c0.12-0.22,0.07-0.47-0.12-0.61L19.14,12.94z M12,15.6c-1.98,0-3.6-1.62-3.6-3.6s1.62-3.6,3.6-3.6s3.6,1.62,3.6,3.6S13.98,15.6,12,15.6z";
+    public const string List = "M4 10.5c-.83 0-1.5.67-1.5 1.5s.67 1.5 1.5 1.5 1.5-.67 1.5-1.5-.67-1.5-1.5-1.5zm0-6c-.83 0-1.5.67-1.5 1.5S3.17 7.5 4 7.5 5.5 6.83 5.5 6 4.83 4.5 4 4.5zm0 12c-.83 0-1.5.68-1.5 1.5s.68 1.5 1.5 1.5 1.5-.68 1.5-1.5-.67-1.5-1.5-1.5zM7 19h14v-2H7v2zm0-6h14v-2H7v2zm0-8v2h14V5H7z";
+    public const string Done = "M22,5.18L10.59,16.6l-4.24-4.24l1.41-1.41l2.83,2.83l10-10L22,5.18z M19.79,10.22C19.92,10.79,20,11.39,20,12c0,4.42-3.58,8-8,8s-8-3.58-8-8c0-4.42,3.58-8,8-8c1.58,0,3.04,0.46,4.28,1.25l1.44-1.44C16.1,2.67,14.13,2,12,2C6.48,2,2,6.48,2,12c0,5.52,4.48,10,10,10s10-4.48,10-10c0-1.19-0.22-2.33-0.6-3.39L19.79,10.22z";
+    public const string OpenWindow = "M19 19H5V5h7V3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z";
+    public const string Delete = "M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z";
+    public const string Close = "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z";
+    public const string Add = "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z";
+    public const string Bell = "M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2zm-2 1H8v-6c0-2.48 1.51-4.5 4-4.5s4 2.02 4 4.5v6z";
+    public const string Undo = "M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z";
+}
