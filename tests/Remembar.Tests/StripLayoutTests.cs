@@ -96,4 +96,26 @@ public class StripLayoutTests
         }
         finally { File.Delete(path); }
     }
+
+    [Fact]
+    public void The_drag_preview_lands_where_the_drop_would()
+    {
+        // Near the top of the second monitor: flat on its top edge, at its 150% scale, in its working area.
+        static double longDip(StripEdge e) => StripPlacement.IsHorizontal(e) ? 200 : 120;
+        var (placement, screen, rect) = StripLayout.Preview(3000, 30, longDip, Short, Both);
+        Assert.Equal(StripEdge.Top, placement.Edge);
+        Assert.Equal(Second, screen);
+        Assert.Equal((300, 51), (rect.Width, rect.Height)); // flat: the long side runs along the edge
+        Assert.Equal(0, rect.Y);
+        (ScreenInfo s2, int x, int y, int w, int h) = StripLayout.Resolve(StripLayout.FromDrop(3000, 30, longDip, Both), Both, 200, Short);
+        Assert.Equal((s2, new ScreenRect(x, y, w, h)), (screen, rect));
+    }
+
+    [Theory]
+    [InlineData(StripEdge.Left, 0, 0, 4, 1040)]
+    [InlineData(StripEdge.Right, 1916, 0, 4, 1040)]
+    [InlineData(StripEdge.Top, 0, 0, 1920, 4)]
+    [InlineData(StripEdge.Bottom, 0, 1036, 1920, 4)] // the working area's bottom, above the taskbar
+    public void The_edge_band_runs_along_the_working_area(StripEdge edge, int x, int y, int w, int h) =>
+        Assert.Equal(new ScreenRect(x, y, w, h), StripLayout.EdgeBand(Primary, edge, 4));
 }

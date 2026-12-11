@@ -11,9 +11,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Reminders a day ahead by default, with Done and Snooze
 - A start-up summary of what's overdue, due and coming up
 - The strip: overdue, coming up and later, on any screen edge
-- The strip's pencil opens your most pressing task
-- Tasks list, with Doing first and done tasks a toggle away
-- Kanban: To do, Doing, Done (done cards linger two days, then retire)
+- Tasks list, with what's in progress first and done tasks a toggle away
+- Kanban: Todo, In progress, Done (done cards linger two days, then retire)
 - "Waiting on someone", with a follow-up reminder that can be nudged
 - Search finds any task, done ones included
 - One due-date box: type it or pick it
@@ -28,7 +27,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Back and forward in the window, browser style (Alt+Left/Right and the mouse's side buttons work too)
 - Pages slide in the direction you went, so you can tell you've moved
 - A search in force lights up, so a filter can't hide your tasks unnoticed
-- "+ New task" is the one way in on the Tasks page (the inline box retired), and it's blue now
-- The window's header drops the logo it was repeating from the title bar
+- "+ New task" is the one way in on the Tasks page, in a colour you can't miss
+- Dragging the strip shows a ghost of where it'll land, the right way up, and lights the edge it'll join
+- The strip: its + is quick add, a click anywhere else shows your tasks
+- Settings in tidy cards, centred like the task list
 
 ---

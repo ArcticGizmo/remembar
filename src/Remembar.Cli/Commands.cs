@@ -134,7 +134,7 @@ internal sealed class Commands(ControlEndpoint endpoint, Output o)
 
     private static readonly (string Group, string Caption)[] Groups =
     [
-        (TaskWords.Doing, "Doing"),
+        (TaskWords.Doing, "In progress"),
         (TaskWords.Overdue, "Overdue"),
         (TaskWords.Upcoming, "Coming up"),
         (TaskWords.Later, "Later"),
@@ -192,7 +192,7 @@ internal sealed class Commands(ControlEndpoint endpoint, Output o)
             o.Paint($"{c.Upcoming} coming up", c.Upcoming > 0 ? Output.Yellow : ""),
             $"{c.Later} later",
         };
-        if (c.Doing > 0) parts.Add($"{c.Doing} doing");
+        if (c.Doing > 0) parts.Add($"{c.Doing} in progress");
         if (c.FollowUpsDue > 0) parts.Add(o.Paint($"{c.FollowUpsDue} to follow up", Output.Cyan));
         o.Line($"{o.Paint(Now, Output.Dim)}  {string.Join(" · ", parts)}");
     }

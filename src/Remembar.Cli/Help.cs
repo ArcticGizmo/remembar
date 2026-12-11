@@ -16,7 +16,7 @@ internal static class Help
         o.Line();
         o.Line(b("COMMANDS"));
         o.Line("  add <text>                    Add a task; the due date is read from the text, as in quick add");
-        o.Line("  list, ls [words]              Outstanding tasks: Doing, Overdue, Coming up, Later");
+        o.Line("  list, ls [words]              Outstanding tasks: In progress, Overdue, Coming up, Later");
         o.Line("  done <task>                   Mark a task done");
         o.Line("  snooze <task> [when]          Remind again later: 10m, 2h, tomorrow, \"friday 3pm\" (default 1h)");
         o.Line("  open [task]                   Open the Remembar window, at a task if given");

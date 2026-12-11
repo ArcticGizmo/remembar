@@ -71,7 +71,8 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
 ## Conventions
 
 - **The UI says "task", never "to-do", and "done", never "complete".** The Core model keeps its `Todo*` names,
-  `Completed` and `todos.json` for stability.
+  `Completed` and `todos.json` for stability. The statuses read **Todo / In progress / Done** (`Ui.StageLabel`); the
+  model's `TaskStage.Doing` and the CLI JSON's `"doing"` keep their names.
 - **Stage and done are one fact.** `TodoItem.Stage` (To do / Doing / Done) and `Completed` must agree; go through
   `TodoStore.SetStage`/`SetCompleted` (which stamp `CompletedUtc` and clear snooze and waiting), never set either
   directly. The store normalises on load and on every `Update`.
@@ -90,6 +91,8 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
   desktop. Their geometry is pure Core (`Strip/StripLayout`, tested): a stored `StripPlacement` is an edge, a
   top/bottom anchor with a DIP offset, and the monitor's bounds (exact match, else most overlap, else primary).
   The strip never reserves screen space; it hides while a full-screen app covers its monitor.
+  A drag shows `StripGhost` windows (the landing outline and the edge band) from `StripLayout.Preview`, the same
+  sums the drop uses. A click opens Tasks; its + opens quick add.
 - **Icons are vector paths** (`Views/Icons`, Material Design, 24-unit grid) via `Ui.Icon`, never emoji or symbol
   fonts.
 - **Don't subclass a templated control without claiming its style key.** Fluent styles controls by exact type, so

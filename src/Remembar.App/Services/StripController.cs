@@ -30,6 +30,7 @@ internal sealed class StripController : IDisposable
     private readonly DispatcherTimer _poll;
 
     private StripWindow? _strip;
+    private StripGhost? _ghost, _band;
     private DigestCard? _card;
     // True from ShowDigest until the card is dismissed or clicked. A drag or a full-screen app only *suspends* the
     // card (hides it for now); once the strip is back in place it reappears beside it, wherever that now is.
@@ -66,9 +67,11 @@ internal sealed class StripController : IDisposable
         if (_strip is null)
         {
             _strip = new StripWindow();
-            _strip.Clicked += () => { DismissCard(); OpenPalette(); };
+            _strip.Clicked += () => { DismissCard(); _shell.OpenWindow(MainPage.Tasks); };
             _strip.DragStarted += SuspendCard;
-            _strip.EditRequested += OpenEditor;
+            _strip.Dragging += ShowPreview;
+            _strip.DragCancelled += () => { HidePreview(); Place(); ResumeCard(); };
+            _strip.AddRequested += () => { DismissCard(); OpenPalette(); };
             _strip.MenuRequested += ShowMenu;
             _strip.Dropped += OnDropped;
             _strip.Opened += (_, _) =>
@@ -131,8 +134,44 @@ internal sealed class StripController : IDisposable
         PlaceCard();
     }
 
+    // While dragging: the outline where the strip would land (the right way up for that edge), and the edge itself lit.
+    private void ShowPreview(PixelPoint pointer)
+    {
+        IReadOnlyList<ScreenInfo> screens = ScreensNow();
+        if (screens.Count == 0) return;
+        (StripPlacement placement, ScreenInfo screen, ScreenRect rect) =
+            StripLayout.Preview(pointer.X, pointer.Y, StripWindow.LongDip, StripWindow.ShortDip, screens);
+        _band ??= Prepared(StripGhost.Band());
+        _ghost ??= Prepared(StripGhost.Outline());
+        _band.Place(StripLayout.EdgeBand(screen, placement.Edge, (int)Math.Round(3 * screen.Scaling)), screen.Scaling, placement.Edge);
+        _ghost.Place(rect, screen.Scaling, placement.Edge);
+        if (!_band.IsVisible)
+        {
+            _band.Show();
+            _ghost.Show();
+            // The strip being dragged stays above its own preview.
+            if (_strip is not null) { _strip.Topmost = false; _strip.Topmost = true; }
+        }
+    }
+
+    private StripGhost Prepared(StripGhost ghost)
+    {
+        ghost.Opened += (_, _) =>
+        {
+            if (ghost.TryGetPlatformHandle() is { } h) _chrome.MakeToolWindowNoActivate(h.Handle);
+        };
+        return ghost;
+    }
+
+    private void HidePreview()
+    {
+        _ghost?.Hide();
+        _band?.Hide();
+    }
+
     private void OnDropped(PixelPoint pointer)
     {
+        HidePreview();
         IReadOnlyList<ScreenInfo> screens = ScreensNow();
         if (screens.Count == 0) return;
         _shell.Settings.StripPlacement = StripLayout.FromDrop(pointer.X, pointer.Y, StripWindow.LongDip, screens);
@@ -184,16 +223,6 @@ internal sealed class StripController : IDisposable
     {
         _cardWanted = false;
         _card?.Hide();
-    }
-
-    /// <summary>The pencil: the Remembar window with the most pressing outstanding item open in the editor (or just
-    /// the list, when nothing is outstanding).</summary>
-    private void OpenEditor()
-    {
-        var s = _shell.Settings;
-        string? top = TodoBuckets.Ordered(_shell.Store.All, DateTime.Now, s.DefaultReminderMinutes, s.AllDayReminderTime)
-            .Select(r => r.Item.Id).FirstOrDefault();
-        _shell.OpenWindow(MainPage.Tasks, top);
     }
 
     // Centred on the screen, exactly as the shortcut opens it, so quick add always appears in the same place.
@@ -255,6 +284,8 @@ internal sealed class StripController : IDisposable
         _poll.Stop();
         _shell.Store.Changed -= Refresh;
         _card?.Close();
+        _ghost?.Close();
+        _band?.Close();
         _strip?.Close();
     }
 }

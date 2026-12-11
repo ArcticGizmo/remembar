@@ -160,10 +160,21 @@ internal static class Ui
         _ => (Icons.Later, "Later", ThemeTokens.TextMuted),
     };
 
-    /// <summary>A list group's icon, label and colour: Doing, then the three buckets.</summary>
+    /// <summary>
+    /// What the UI calls each stage: "Todo", "In progress", "Done". (Not "Doing": beside "Done" it read too alike.) The
+    /// model keeps <see cref="Remembar.Todos.TaskStage.Doing"/>, and the CLI's JSON keeps "doing", for stability.
+    /// </summary>
+    public static string StageLabel(Remembar.Todos.TaskStage stage) => stage switch
+    {
+        Remembar.Todos.TaskStage.Doing => "In progress",
+        Remembar.Todos.TaskStage.Done => "Done",
+        _ => "Todo",
+    };
+
+    /// <summary>A list group's icon, label and colour: In progress, then the three buckets.</summary>
     public static (string Icon, string Label, string Token) Group(Remembar.Todos.TaskGroup group) => group switch
     {
-        Remembar.Todos.TaskGroup.Doing => (Icons.Doing, "Doing", ThemeTokens.Info),
+        Remembar.Todos.TaskGroup.Doing => (Icons.Doing, StageLabel(Remembar.Todos.TaskStage.Doing), ThemeTokens.Info),
         Remembar.Todos.TaskGroup.Overdue => Bucket(Remembar.Todos.TodoBucket.Overdue),
         Remembar.Todos.TaskGroup.Upcoming => Bucket(Remembar.Todos.TodoBucket.Upcoming),
         _ => Bucket(Remembar.Todos.TodoBucket.Other),
@@ -172,7 +183,7 @@ internal static class Ui
     /// <summary>A bucket heading: its icon in its colour, then the caption ("⏰ OVERDUE").</summary>
     public static Control BucketCaption(Remembar.Todos.TodoBucket bucket, Thickness margin) => IconCaption(Bucket(bucket), margin);
 
-    /// <summary>A list-group heading (Doing, Overdue, Coming up, Later).</summary>
+    /// <summary>A list-group heading (In progress, Overdue, Coming up, Later).</summary>
     public static Control GroupCaption(Remembar.Todos.TaskGroup group, Thickness margin) => IconCaption(Group(group), margin);
 
     /// <summary>"⏳ Sam · follow up Fri": the waiting badge on list rows and board cards. Amber once the follow-up
@@ -263,5 +274,11 @@ internal static class Icons
     public const string Back = "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z";
     public const string Forward = "M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z";
     public const string Notes = "M3 18h12v-2H3v2zM3 6v2h18V6H3zm0 7h18v-2H3v2z";
+    // Settings card headers.
+    public const string Keyboard = "M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z";
+    public const string Strip = "M3 15h8v-2H3v2zm0 4h8v-2H3v2zm0-8h8V9H3v2zm0-6v2h8V5H3zm10 0h8v14h-8V5z";
+    public const string Power = "M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42C17.99 7.86 19 9.81 19 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.19 1.01-4.14 2.58-5.42L6.17 5.17C4.23 6.82 3 9.26 3 12c0 4.97 4.03 9 9 9s9-4.03 9-9c0-2.74-1.23-5.18-3.17-6.83z";
+    public const string Palette = "M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8zm-5.5 9c-.83 0-1.5-.67-1.5-1.5S5.67 9 6.5 9 8 9.67 8 10.5 7.33 12 6.5 12zm3-4C8.67 8 8 7.33 8 6.5S8.67 5 9.5 5s1.5.67 1.5 1.5S10.33 8 9.5 8zm5 0c-.83 0-1.5-.67-1.5-1.5S13.67 5 14.5 5s1.5.67 1.5 1.5S15.33 8 14.5 8zm3 4c-.83 0-1.5-.67-1.5-1.5S16.67 9 17.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z";
+    public const string Info = "M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z";
     public const string Undo = "M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z";
 }

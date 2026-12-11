@@ -136,6 +136,33 @@ public static class StripLayout
         };
     }
 
+    /// <summary>
+    /// Where a strip being dragged would land if dropped now: exactly what <see cref="FromDrop"/> then
+    /// <see cref="Resolve"/> give, so the preview can't disagree with the drop.
+    /// </summary>
+    public static (StripPlacement Placement, ScreenInfo Screen, ScreenRect Rect) Preview(
+        int pointerX, int pointerY, Func<StripEdge, double> longDip, double shortDip, IReadOnlyList<ScreenInfo> screens)
+    {
+        StripPlacement placement = FromDrop(pointerX, pointerY, longDip, screens);
+        (ScreenInfo screen, int x, int y, int w, int h) = Resolve(placement, screens, longDip(placement.Edge), shortDip);
+        return (placement, screen, new ScreenRect(x, y, w, h));
+    }
+
+    /// <summary>A band <paramref name="thicknessPx"/> deep along the whole of <paramref name="edge"/> of the screen's
+    /// working area: the drag preview's "this edge" highlight.</summary>
+    public static ScreenRect EdgeBand(ScreenInfo screen, StripEdge edge, int thicknessPx)
+    {
+        ScreenRect wa = screen.WorkingArea;
+        int t = Math.Max(1, thicknessPx);
+        return edge switch
+        {
+            StripEdge.Left => new ScreenRect(wa.X, wa.Y, t, wa.Height),
+            StripEdge.Right => new ScreenRect(wa.Right - t, wa.Y, t, wa.Height),
+            StripEdge.Top => new ScreenRect(wa.X, wa.Y, wa.Width, t),
+            _ => new ScreenRect(wa.X, wa.Bottom - t, wa.Width, t),
+        };
+    }
+
     /// <summary>The monitor with exactly these bounds, else the one overlapping them most, else the primary.</summary>
     public static ScreenInfo PickScreen(ScreenRect monitor, IReadOnlyList<ScreenInfo> screens)
     {

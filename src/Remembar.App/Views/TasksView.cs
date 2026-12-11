@@ -12,7 +12,7 @@ using Remembar.Todos;
 namespace Remembar.App.Views;
 
 /// <summary>
-/// The Tasks tab: the outstanding tasks (Doing first, then Overdue / Coming up / Later), and, with "Show done" on or
+/// The Tasks tab: the outstanding tasks (In progress first, then Overdue / Coming up / Later), and, with "Show done" on or
 /// while searching, the done ones underneath. Clicking a task opens it (the window shows the editor full view); new
 /// tasks come from the title bar's "+ New task" or quick add (Alt+Shift+R).
 /// </summary>

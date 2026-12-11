@@ -121,6 +121,15 @@ internal static class HeadlessRenderer
         Capture(strip, outDir, "strip_nothing_pressing.png");
         strip.Close();
 
+        // The drag preview: the outline where the strip will land, flat on the top edge and upright on the right.
+        var ghost = StripGhost.Outline();
+        ghost.Place(new Remembar.Strip.ScreenRect(0, 0, (int)StripWindow.LongDip(Remembar.Strip.StripEdge.Top), (int)StripWindow.ShortDip), 1.0, Remembar.Strip.StripEdge.Top);
+        ghost.Show();
+        Capture(ghost, outDir, "strip_ghost_top.png");
+        ghost.Place(new Remembar.Strip.ScreenRect(0, 0, (int)StripWindow.ShortDip, (int)StripWindow.LongDip(Remembar.Strip.StripEdge.Right)), 1.0, Remembar.Strip.StripEdge.Right);
+        Capture(ghost, outDir, "strip_ghost_right.png");
+        ghost.Close();
+
         var card = new DigestCard();
         card.SetDigest(Remembar.Reminders.Digest.Build(shell.Store.All, DateTime.Now, settingsNow.DefaultReminderMinutes, settingsNow.AllDayReminderTime), DateTime.Now);
         card.Show();

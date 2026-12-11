@@ -77,7 +77,7 @@ working session, and updated the same day after the second (the M5 CLI). Read `C
   - It snaps to the nearest of the four edges and lies flat on the top and bottom.
   - Placement is pure Core (`Core/Strip/StripLayout`, tested).
   - It hides while a full-screen app covers its monitor.
-  - Clicking it opens quick add centred; the pencil opens the most pressing task.
+  - Clicking it opens the Tasks window; its + opens quick add centred. Dragging shows where it will snap.
 - **The main window** is one per virtual desktop (`MainWindowHost`, via the documented `IVirtualDesktopManager`):
   - It never switches you to another desktop.
   - It has Tasks and Kanban tabs, search (Ctrl+F), New task (Ctrl+N) and the gear (Ctrl+,).
@@ -117,7 +117,8 @@ These were built and render headless, but only the user can confirm them:
 
 - **Input:** the global hotkey and rebinding it, and focus when the palette opens from a second launch.
 - **Notifications:** Done, Snooze and the follow-up buttons, and clicking a reminder to open its task.
-- **The strip:** dragging across edges and monitors, showing on every virtual desktop, hiding for full screen.
+- **The strip:** dragging across edges and monitors (and the snap preview: the ghost outline and edge band,
+  especially across monitors with different scaling), showing on every virtual desktop, hiding for full screen.
 - **The board:** Kanban drag and drop.
 - **Windows:** one window per virtual desktop.
 - **Start with Windows** on an installed build.

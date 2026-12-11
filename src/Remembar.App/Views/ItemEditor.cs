@@ -163,13 +163,14 @@ internal sealed class ItemEditor : Border
         _back(null);
     }
 
-    // ── Status: To do / Doing / Done ──────────────────────────────────────────────────────────────────────
+    // ── Status: Todo / In progress / Done ──────────────────────────────────────────────────────────────────────
 
     private void PaintStage()
     {
         _stage.Children.Clear();
         foreach ((TaskStage stage, string label, string icon) in (ReadOnlySpan<(TaskStage, string, string)>)
-                 [(TaskStage.Todo, "To do", Icons.Later), (TaskStage.Doing, "Doing", Icons.Doing), (TaskStage.Done, "Done", Icons.Done)])
+                 [(TaskStage.Todo, Ui.StageLabel(TaskStage.Todo), Icons.Later), (TaskStage.Doing, Ui.StageLabel(TaskStage.Doing), Icons.Doing),
+                  (TaskStage.Done, Ui.StageLabel(TaskStage.Done), Icons.Done)])
         {
             bool on = _item.Stage == stage;
             var button = new Button

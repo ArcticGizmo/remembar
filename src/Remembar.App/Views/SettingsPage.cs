@@ -116,41 +116,81 @@ internal sealed class SettingsPage : ScrollViewer
             catch (Exception ex) { Diagnostics.Swallowed(ex, "SettingsPage.OpenFolder"); }
         });
 
+        // Centred and capped like the Tasks list, one card per subject.
         Content = new StackPanel
         {
-            Margin = new Thickness(28, 18, 28, 28),
-            MaxWidth = 640,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            Spacing = 6,
+            Margin = new Thickness(24, 18, 24, 28),
+            MaxWidth = 820,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Spacing = 14,
             Children =
             {
                 Ui.Heading("Settings"),
-                Ui.Caption("Quick add"),
-                Row("Shortcut", hotkey),
-                Ui.Muted("Opens the quick-add palette from anywhere. Click the box, then press the new keys.", 11.5),
-                Ui.Caption("Reminders"),
-                Ui.Muted("Every task gets these unless you give it its own.", 11.5),
-                defaults,
-                Row("All-day items remind at", allDay),
-                Ui.Muted("An all-day task counts its reminders back from this time on its due date, so “1 day before” fires at this time the day before.", 11.5),
-                Row("Follow up after (days)", followUp),
-                Ui.Muted("When you mark a task as waiting on someone, its follow-up reminder defaults to this many days out, and “Nudged, wait again” pushes it this far again.", 11.5),
-                Ui.Caption("Strip"),
-                strip,
-                Ui.Muted("Counts what's overdue, coming up and later. Click it to add, drag it to another edge or monitor, right-click for more. It shows on every virtual desktop and steps aside while a full-screen app is in front.", 11.5),
-                stripReset,
-                Ui.Caption("Start-up"),
-                login,
-                loginNote,
-                digest,
-                Ui.Caption("Appearance"),
-                Row("Theme", theme),
-                Ui.Caption("About"),
-                Ui.Muted($"Remembar {App.AppVersion}{(DevChrome.Active ? " (dev build)" : "")}"),
-                new DockPanel { Children = { Dock(openFolder, Avalonia.Controls.Dock.Right), folder } },
+                Card("Quick add", Icons.Keyboard,
+                    Row("Shortcut", hotkey),
+                    Hint("Opens the quick-add palette from anywhere. Click the box, then press the new keys.")),
+                Card("Reminders", Icons.Bell,
+                    Hint("Every task gets these unless you give it its own."),
+                    defaults,
+                    Gap(),
+                    Row("All-day items remind at", allDay),
+                    Hint("An all-day task counts its reminders back from this time on its due date, so “1 day before” fires at this time the day before."),
+                    Gap(),
+                    Row("Follow up after (days)", followUp),
+                    Hint("When you mark a task as waiting on someone, its follow-up reminder defaults to this many days out, and “Nudged, wait again” pushes it this far again.")),
+                Card("Strip", Icons.Strip,
+                    strip,
+                    Hint("Counts what's overdue, coming up and later. Click it to see your tasks, its + for quick add, drag it to another edge or monitor, right-click for more. It shows on every virtual desktop and steps aside while a full-screen app is in front."),
+                    Gap(),
+                    stripReset),
+                Card("Start-up", Icons.Power, login, loginNote, digest),
+                Card("Appearance", Icons.Palette, Row("Theme", theme)),
+                Card("About", Icons.Info,
+                    new TextBlock { Text = $"Remembar {App.AppVersion}{(DevChrome.Active ? " (dev build)" : "")}", Foreground = Ui.Brush(ThemeTokens.TextPrimary) },
+                    Gap(),
+                    Hint("Your tasks and settings live in:"),
+                    new DockPanel { Children = { Dock(openFolder, Avalonia.Controls.Dock.Right), folder } }),
             },
         };
     }
+
+    /// <summary>A settings group: a header (icon and title) over its controls, on a raised card.</summary>
+    private static Border Card(string title, string icon, params Control[] content)
+    {
+        var body = new StackPanel { Spacing = 6 };
+        body.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Margin = new Thickness(0, 0, 0, 8),
+            Children =
+            {
+                Ui.Icon(icon, 16, ThemeTokens.Accent),
+                new TextBlock
+                {
+                    Text = title,
+                    FontSize = 14.5,
+                    FontWeight = FontWeight.SemiBold,
+                    Foreground = Ui.Brush(ThemeTokens.TextTitle),
+                    VerticalAlignment = VerticalAlignment.Center,
+                },
+            },
+        });
+        foreach (Control c in content) body.Children.Add(c);
+        return new Border
+        {
+            Background = Ui.Brush(ThemeTokens.SurfaceRaised),
+            BorderBrush = Ui.Brush(ThemeTokens.Border),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(18, 14, 18, 16),
+            Child = body,
+        };
+    }
+
+    private static TextBlock Hint(string text) => Ui.Muted(text, 11.5);
+
+    private static Control Gap() => new Border { Height = 6 };
 
     private static Control Row(string label, Control control) => new StackPanel
     {

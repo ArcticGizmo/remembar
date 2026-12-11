@@ -12,7 +12,7 @@ using Remembar.Todos;
 namespace Remembar.App.Views;
 
 /// <summary>
-/// The Kanban tab: To do, Doing and Done. Drag a card between columns (or right-click it) to move it; Done is the same
+/// The Kanban tab: Todo, In progress and Done. Drag a card between columns (or right-click it) to move it; Done is the same
 /// as done everywhere else, so dropping a card there completes it and dragging it back reopens it. Done shows the last
 /// <see cref="TaskViews.DoneVisibleFor"/> of work, newest first, so it never grows without end; search (the title bar)
 /// finds older done tasks. Cards show the due date, the waiting badge, and notes/custom-reminder marks.
@@ -28,9 +28,9 @@ internal sealed class KanbanView : Grid
 
     private static readonly (TaskStage Stage, string Label, string Icon, string Token)[] Columns =
     [
-        (TaskStage.Todo, "To do", Icons.Later, ThemeTokens.TextMuted),
-        (TaskStage.Doing, "Doing", Icons.Doing, ThemeTokens.Info),
-        (TaskStage.Done, "Done", Icons.Done, ThemeTokens.Success),
+        (TaskStage.Todo, Ui.StageLabel(TaskStage.Todo), Icons.Later, ThemeTokens.TextMuted),
+        (TaskStage.Doing, Ui.StageLabel(TaskStage.Doing), Icons.Doing, ThemeTokens.Info),
+        (TaskStage.Done, Ui.StageLabel(TaskStage.Done), Icons.Done, ThemeTokens.Success),
     ];
 
     private readonly IAppShell _shell;
@@ -332,13 +332,13 @@ internal sealed class KanbanView : Grid
         }
     }
 
-    // ── Inline add at the foot of To do and Doing ─────────────────────────────────────────────────────────
+    // ── Inline add at the foot of Todo and In progress ─────────────────────────────────────────────────────────
 
     private Control InlineAdd(TaskStage stage)
     {
         var box = new TextBox
         {
-            PlaceholderText = stage == TaskStage.Doing ? "+ Add something you're doing" : "+ Add a task",
+            PlaceholderText = stage == TaskStage.Doing ? "+ Add something in progress" : "+ Add a task",
             Margin = new Thickness(8, 4, 8, 10),
             FontSize = 13,
         };

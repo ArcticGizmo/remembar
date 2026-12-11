@@ -10,14 +10,14 @@ using Remembar.Todos;
 namespace Remembar.App.Views;
 
 /// <summary>
-/// The strip: a slim bar on a screen edge with three counters, each an icon and a count: overdue (alarm clock), coming
-/// up (calendar) and later (inbox), the same icons as the bucket headings in quick add and the task list. Then a
-/// divider and a pencil, which opens the Remembar window. It stands upright on the left and right edges and lies flat
+/// The strip: a slim bar on a screen edge with three counters, each an icon and a count in one pill: overdue (alarm
+/// clock), coming up (calendar) and later (inbox), the same icons as the bucket headings in quick add and the task
+/// list. Then a divider and a plus, which opens quick add. It stands upright on the left and right edges and lies flat
 /// on the top and bottom ones.
 /// </summary>
 /// <remarks>
-/// A click on the counters opens quick add; the pencil opens the window; a right-click opens its menu; a drag from
-/// anywhere moves it (it snaps to the nearest edge on drop). It never takes focus and shows on every virtual desktop
+/// A click anywhere but the plus opens the Tasks window; the plus opens quick add; a right-click opens its menu; a drag
+/// from anywhere moves it (a preview shows where it will snap, and it snaps to the nearest edge on drop). It never takes focus and shows on every virtual desktop
 /// (a no-activate tool window; see <see cref="Remembar.Platform.IWindowChrome"/>). <see cref="Services.StripController"/>
 /// places it.
 /// </remarks>
@@ -27,30 +27,39 @@ internal sealed class StripWindow : Window
     public const double ShortDip = 34;
 
     private const double Pad = 6;
-    private const double CounterUpright = 40;   // a counter's length along an upright strip (icon over count)
-    private const double CounterFlat = 52;      // and along a flat one (icon beside count)
-    private const double PencilLength = 30;
+    private const double CounterUpright = 46;   // a counter's length along an upright strip (icon over count)
+    private const double CounterFlat = 54;      // and along a flat one (icon beside count)
+    private const double PlusLength = 30;
     private const int DragThresholdPx = 4;
 
     /// <summary>The strip's length along its edge.</summary>
     public static double LongDip(StripEdge edge) =>
-        Pad * 2 + 3 * (StripPlacement.IsHorizontal(edge) ? CounterFlat : CounterUpright) + 1 + PencilLength;
+        Pad * 2 + 3 * (StripPlacement.IsHorizontal(edge) ? CounterFlat : CounterUpright) + 1 + PlusLength;
 
     private static readonly TodoBucket[] Order = [TodoBucket.Overdue, TodoBucket.Upcoming, TodoBucket.Other];
 
     private readonly Border _frame;
     private readonly (Border Row, PathIcon Icon, Border Pill, TextBlock Count)[] _rows = new (Border, PathIcon, Border, TextBlock)[3];
-    private Border _edit = new();
+    private Border _add = new();
     private BucketCounts _counts;
     private StripEdge _edge = (StripEdge)(-1);
 
-    private bool _pressed, _dragging, _pressedOnEdit;
+    private bool _pressed, _dragging, _pressedOnAdd;
     private PixelPoint _pressScreen, _pressWindow;
 
+    /// <summary>A click anywhere but the plus.</summary>
     public event Action? Clicked;
-    public event Action? EditRequested;
+
+    /// <summary>The plus.</summary>
+    public event Action? AddRequested;
     public event Action<Control>? MenuRequested;
     public event Action? DragStarted;
+
+    /// <summary>The pointer moved during a drag, to this screen position.</summary>
+    public event Action<PixelPoint>? Dragging;
+
+    /// <summary>A drag ended without a drop (the pointer was taken away mid-drag).</summary>
+    public event Action? DragCancelled;
 
     /// <summary>A drag ended, with the pointer's screen position.</summary>
     public event Action<PixelPoint>? Dropped;
@@ -79,6 +88,17 @@ internal sealed class StripWindow : Window
         PointerPressed += OnPressed;
         PointerMoved += OnMoved;
         PointerReleased += OnReleased;
+        // Lost mid-press (another window grabbed the pointer, a UAC prompt): never leave a drag, or its preview, hanging.
+        _frame.PointerCaptureLost += (_, _) =>
+        {
+            if (!_pressed) return; // a normal release clears this first
+            _pressed = false;
+            if (_dragging)
+            {
+                _dragging = false;
+                DragCancelled?.Invoke();
+            }
+        };
     }
 
     /// <summary>Lays the strip out for <paramref name="edge"/>: upright or flat, with the inner corners rounded and no
@@ -126,28 +146,29 @@ internal sealed class StripWindow : Window
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
             };
+            // One pill holds the icon and its count, so the colour says they belong together.
             var pill = new Border
             {
-                Width = 24,
-                Height = 17,
-                CornerRadius = new CornerRadius(8.5),
+                MinWidth = flat ? 0 : 26,
+                Padding = flat ? new Thickness(6, 2, 7, 2) : new Thickness(2, 5, 2, 4),
+                CornerRadius = new CornerRadius(flat ? 9 : 10),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
-                Child = count,
+                Child = new StackPanel
+                {
+                    Orientation = along,
+                    Spacing = flat ? 4 : 2,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children = { icon, count },
+                },
             };
             var row = new Border
             {
                 Width = flat ? CounterFlat : double.NaN,
                 Height = flat ? double.NaN : CounterUpright,
                 Background = Brushes.Transparent, // so the whole counter takes the tooltip, not just its ink
-                Child = new StackPanel
-                {
-                    Orientation = along,
-                    Spacing = flat ? 4 : 3,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Children = { icon, pill },
-                },
+                Child = pill,
             };
             _rows[i] = (row, icon, pill, count);
             stack.Children.Add(row);
@@ -161,20 +182,20 @@ internal sealed class StripWindow : Window
             Background = Ui.Brush(ThemeTokens.Separator),
         });
 
-        _edit = new Border
+        _add = new Border
         {
-            Width = flat ? PencilLength : double.NaN,
-            Height = flat ? double.NaN : PencilLength,
+            Width = flat ? PlusLength : double.NaN,
+            Height = flat ? double.NaN : PlusLength,
             Margin = flat ? new Thickness(0, 4) : new Thickness(4, 0),
             CornerRadius = new CornerRadius(6),
             Background = Brushes.Transparent,
-            Child = Ui.Icon(Icons.Edit, 14, ThemeTokens.TextMuted),
+            Child = Ui.Icon(Icons.Add, 16, ThemeTokens.TextMuted),
         };
-        ToolTip.SetTip(_edit, "Open Remembar to edit your tasks");
-        Border edit = _edit;
-        edit.PointerEntered += (_, _) => edit.Background = Ui.Brush(ThemeTokens.SurfaceRaisedHover);
-        edit.PointerExited += (_, _) => edit.Background = Brushes.Transparent;
-        stack.Children.Add(edit);
+        ToolTip.SetTip(_add, "Quick add");
+        Border add = _add;
+        add.PointerEntered += (_, _) => add.Background = Ui.Brush(ThemeTokens.SurfaceRaisedHover);
+        add.PointerExited += (_, _) => add.Background = Brushes.Transparent;
+        stack.Children.Add(add);
         return stack;
     }
 
@@ -189,13 +210,13 @@ internal sealed class StripWindow : Window
             int n = values[i];
             count.Text = n > 99 ? "99+" : n.ToString();
 
-            // Overdue and coming up fill their pill in their colour when there's something in them; at zero the whole
-            // counter goes quiet (faint icon, faint "0") rather than shouting. Later is never alarming.
+            // Overdue and coming up fill their pill (icon and count) in their colour when there's something in them; at
+            // zero the whole counter goes quiet (faint icon, faint "0") rather than shouting. Later is never alarming.
             bool coloured = i < 2 && n > 0;
             pill.Background = coloured ? Ui.Brush(token) : i == 2 && n > 0 ? Ui.Brush(ThemeTokens.SurfaceSunken) : Brushes.Transparent;
             count.Foreground = coloured ? Ui.Brush(ThemeTokens.OnAccent) : Ui.Brush(n > 0 ? ThemeTokens.TextPrimary : ThemeTokens.TextFaint);
-            icon.Foreground = Ui.Brush(n > 0 ? token : ThemeTokens.TextFaint);
-            ToolTip.SetTip(row, $"{n} {label.ToLowerInvariant()}\nClick for quick add · drag to move · right-click for more");
+            icon.Foreground = Ui.Brush(coloured ? ThemeTokens.OnAccent : n > 0 ? token : ThemeTokens.TextFaint);
+            ToolTip.SetTip(row, $"{n} {label.ToLowerInvariant()}\nClick to see your tasks · drag to move · right-click for more");
         }
     }
 
@@ -213,7 +234,7 @@ internal sealed class StripWindow : Window
         if (!props.IsLeftButtonPressed) return;
         _pressed = true;
         _dragging = false;
-        _pressedOnEdit = _edit.IsPointerOver;
+        _pressedOnAdd = _add.IsPointerOver;
         _pressScreen = this.PointToScreen(e.GetPosition(this));
         _pressWindow = Position;
         e.Pointer.Capture(_frame);
@@ -232,6 +253,7 @@ internal sealed class StripWindow : Window
             DragStarted?.Invoke();
         }
         Position = new PixelPoint(_pressWindow.X + dx, _pressWindow.Y + dy);
+        Dragging?.Invoke(now);
     }
 
     private void OnReleased(object? sender, PointerReleasedEventArgs e)
@@ -244,7 +266,7 @@ internal sealed class StripWindow : Window
             _dragging = false;
             Dropped?.Invoke(this.PointToScreen(e.GetPosition(this)));
         }
-        else if (_pressedOnEdit) EditRequested?.Invoke();
+        else if (_pressedOnAdd) AddRequested?.Invoke();
         else Clicked?.Invoke();
     }
 }
