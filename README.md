@@ -10,7 +10,8 @@
 - **On start-up** you get a one-line digest of what's overdue, due today and coming up.
 - **Kanban:** To do, Doing, Done. Drag cards between columns. Done tasks stay on the board for two days, then
   search finds them.
-- **Waiting on someone?** Flag the task, and you're reminded to follow up when it's time.
+- **Flags:** waiting on someone, blocked, a question… a task can carry several, each with a date to revisit it,
+  typed like a due date ("in 3 days"), and a reminder when that comes round.
 - **The strip**: a narrow bar on the screen edge counting overdue, upcoming and other.
 - **From a terminal:** `remembar add "call Bob tomorrow 3pm"`, `remembar list`, `remembar done call bob`,
   `remembar snooze <task> 2h`. `--json` on any of them, and `remembar watch --json` streams the list for other tools.

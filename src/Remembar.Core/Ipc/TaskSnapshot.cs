@@ -39,10 +39,12 @@ public sealed class TaskCounts
     public int Later { get; set; }
 
     public int Doing { get; set; }
-    public int Waiting { get; set; }
 
-    /// <summary>Waiting tasks whose follow-up date has arrived.</summary>
-    public int FollowUpsDue { get; set; }
+    /// <summary>Outstanding tasks with at least one flag.</summary>
+    public int Flagged { get; set; }
+
+    /// <summary>Flags (not tasks) whose revisit date has arrived.</summary>
+    public int RevisitsDue { get; set; }
 }
 
 /// <summary>One task.</summary>
@@ -71,7 +73,8 @@ public sealed class TaskLine
     /// <summary>The due date as the app shows it ("Tomorrow 3:00 pm"), in the tray's locale.</summary>
     public string? DueText { get; set; }
 
-    public WaitingLine? Waiting { get; set; }
+    /// <summary>Its flags, oldest first; left out when it has none.</summary>
+    public List<FlagLine>? Flags { get; set; }
 
     /// <summary>A one-off reminder is due then (UTC).</summary>
     public DateTime? SnoozedUntil { get; set; }
@@ -80,16 +83,26 @@ public sealed class TaskLine
     public DateTime? Completed { get; set; }
 }
 
-public sealed class WaitingLine
+/// <summary>One flag on a task.</summary>
+public sealed class FlagLine
 {
-    /// <summary>Who or what it's waiting on.</summary>
-    public string On { get; set; } = "";
-    public DateTime Since { get; set; }
-    public DateOnly? FollowUp { get; set; }
-    public TimeOnly? FollowUpTime { get; set; }
+    public string Id { get; set; } = "";
 
-    /// <summary>The follow-up date has arrived.</summary>
-    public bool FollowUpDue { get; set; }
+    /// <summary><c>waitingOn</c>, <c>blocker</c>, <c>question</c> or <c>other</c>.</summary>
+    public string Kind { get; set; } = "";
+
+    /// <summary>Why, as typed (may be empty).</summary>
+    public string Reason { get; set; } = "";
+
+    /// <summary>"Waiting on Sam", "Blocker: no API key": how the app says it.</summary>
+    public string Text { get; set; } = "";
+
+    public DateTime Since { get; set; }
+    public DateOnly? Revisit { get; set; }
+    public TimeOnly? RevisitTime { get; set; }
+
+    /// <summary>The revisit date has arrived.</summary>
+    public bool RevisitDue { get; set; }
 }
 
 /// <summary>The words the contract uses for stages, groups and buckets.</summary>
@@ -114,6 +127,14 @@ public static class TaskWords
         TodoBucket.Overdue => Overdue,
         TodoBucket.Upcoming => Upcoming,
         _ => Later,
+    };
+
+    public static string Of(FlagKind kind) => kind switch
+    {
+        FlagKind.WaitingOn => "waitingOn",
+        FlagKind.Blocker => "blocker",
+        FlagKind.Question => "question",
+        _ => "other",
     };
 
     public static string Of(TaskGroup group) => group switch
@@ -146,8 +167,8 @@ public static class TaskSnapshots
                 Upcoming = c.Upcoming,
                 Later = c.Other,
                 Doing = grouped.Count(x => x.Group == TaskGroup.Doing),
-                Waiting = items.Count(t => !t.Completed && t.Waiting is not null),
-                FollowUpsDue = items.Count(t => TaskViews.FollowUpDue(t, today)),
+                Flagged = items.Count(t => !t.Completed && t.Flags.Count > 0),
+                RevisitsDue = items.Where(t => !t.Completed).Sum(t => t.Flags.Count(fl => TaskViews.RevisitDue(fl, today))),
             },
         };
 
@@ -187,16 +208,17 @@ public static class TaskSnapshots
         Due = item.DueDate,
         Time = item.DueDate is null ? null : item.DueTime,
         DueText = item.DueDate is null ? null : DueFormat.Due(item, today, culture),
-        Waiting = item.Waiting is { } w
-            ? new WaitingLine
-            {
-                On = w.On,
-                Since = w.SinceUtc,
-                FollowUp = w.FollowUpDate,
-                FollowUpTime = w.FollowUpTime,
-                FollowUpDue = TaskViews.FollowUpDue(item, today),
-            }
-            : null,
+        Flags = item.Flags.Count == 0 ? null : item.Flags.Select(fl => new FlagLine
+        {
+            Id = fl.Id,
+            Kind = TaskWords.Of(fl.Kind),
+            Reason = fl.Reason,
+            Text = FlagText.Describe(fl),
+            Since = fl.SinceUtc,
+            Revisit = fl.RevisitDate,
+            RevisitTime = fl.RevisitDate is null ? null : fl.RevisitTime,
+            RevisitDue = !item.Completed && TaskViews.RevisitDue(fl, today),
+        }).ToList(),
         SnoozedUntil = item.SnoozedUntilUtc,
         Created = item.CreatedUtc,
         Completed = item.Completed ? item.CompletedUtc : null,

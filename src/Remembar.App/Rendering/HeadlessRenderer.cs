@@ -84,8 +84,14 @@ internal static class HeadlessRenderer
         main.PoseSearch("");
         main.Navigate(MainPage.Kanban);
         Capture(main, outDir, "main_kanban.png");
-        main.Navigate(MainPage.Tasks, shell.Store.All.First(t => t.Waiting is not null).Id);
-        Capture(main, outDir, "main_task_waiting.png");
+        main.Navigate(MainPage.Tasks, shell.Store.All.First(t => t.Flags.Count > 1).Id);
+        Capture(main, outDir, "main_task_flags.png");
+        main.Editor!.PoseFlagDialog(edit: false);
+        Capture(main, outDir, "main_task_flag_dialog.png");
+        main.Editor!.Leave(); // closes the dialog
+        main.Editor!.PoseReminders();
+        Capture(main, outDir, "main_task_reminders_dialog.png");
+        main.Editor!.Leave();
         main.Navigate(MainPage.Tasks, shell.Store.All.First(t => t.DueTime is not null && !t.Completed).Id);
         Capture(main, outDir, "main_task_timed.png");
         main.Navigate(MainPage.Tasks, shell.Store.All.First(t => t.Title.StartsWith("Renew")).Id);
@@ -182,7 +188,8 @@ internal static class HeadlessRenderer
         store.Update(bob.Id, t => t.Notes = "Confirm the date for the 0.2 release and who writes the notes.");
         TodoItem quote = store.Add("Get the roofing quote signed", today.AddDays(6));
         store.SetStage(quote.Id, TaskStage.Doing);
-        store.SetWaiting(quote.Id, "Dave at Roofline", today);
+        store.AddFlag(quote.Id, FlagKind.WaitingOn, "Dave at Roofline", today);
+        store.AddFlag(quote.Id, FlagKind.Blocker, "Need the council permit number first", today.AddDays(2), new TimeOnly(14, 0));
         TodoItem slides = store.Add("Draft the quarterly review slides", today.AddDays(1), new TimeOnly(10, 0));
         store.SetStage(slides.Id, TaskStage.Doing);
         store.Add("Book dentist", today.AddDays(9));

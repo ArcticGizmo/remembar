@@ -40,12 +40,12 @@ internal sealed class WindowsToastNotifier : INotifier
                 .AddText(notice.Title)
                 .AddText(notice.Body);
 
-            if (notice.IsFollowUp)
+            if (notice.FlagId is { } flagId)
             {
-                toast.AddButton(new ToastButton().SetContent("Nudged, wait again")
-                        .AddArgument("action", NotificationActions.Nudged).AddArgument("id", notice.TodoId))
-                    .AddButton(new ToastButton().SetContent("Stop waiting")
-                        .AddArgument("action", NotificationActions.StopWaiting).AddArgument("id", notice.TodoId));
+                toast.AddButton(new ToastButton().SetContent("Revisit later")
+                        .AddArgument("action", NotificationActions.RevisitLater).AddArgument("id", notice.TodoId).AddArgument("flag", flagId))
+                    .AddButton(new ToastButton().SetContent("Clear flag")
+                        .AddArgument("action", NotificationActions.ClearFlag).AddArgument("id", notice.TodoId).AddArgument("flag", flagId));
             }
             else
             {
@@ -59,15 +59,15 @@ internal sealed class WindowsToastNotifier : INotifier
                         .AddArgument("action", NotificationActions.Snooze).AddArgument("id", notice.TodoId));
             }
 
-            // Stays in view until acted on (like a calendar reminder) rather than sliding away after 5s. A follow-up
-            // gets its own tag, so it sits beside the task's due reminder rather than replacing it.
+            // Stays in view until acted on (like a calendar reminder) rather than sliding away after 5s. A revisit gets its
+            // own tag, so it sits beside the task's due reminder (and other flags') rather than replacing it.
             toast.SetToastScenario(ToastScenario.Reminder)
-                 .Show(t => { t.Tag = notice.IsFollowUp ? FollowUpTag(notice.TodoId) : notice.TodoId; t.Group = ReminderGroup; });
+                 .Show(t => { t.Tag = notice.FlagId is { } f ? FlagTag(notice.TodoId, f) : notice.TodoId; t.Group = ReminderGroup; });
         }
         catch (Exception ex) { Diagnostics.Swallowed(ex, "WindowsToastNotifier.ShowReminder"); }
     }
 
-    private static string FollowUpTag(string todoId) => todoId + "-f"; // ids are 32 chars; tags may be 64
+    private static string FlagTag(string todoId, string flagId) => $"{todoId}-{flagId}"; // 32 + 1 + 8; tags may be 64
 
     public void ShowInfo(string title, string body, string? action = null, string? tag = null)
     {
@@ -87,7 +87,12 @@ internal sealed class WindowsToastNotifier : INotifier
         try
         {
             ToastNotificationManagerCompat.History.Remove(todoId, ReminderGroup);
-            ToastNotificationManagerCompat.History.Remove(FollowUpTag(todoId), ReminderGroup);
+            // And every flag's revisit for it (their tags start with the task id).
+            foreach (var shown in ToastNotificationManagerCompat.History.GetHistory())
+            {
+                if (shown.Group == ReminderGroup && shown.Tag.StartsWith(todoId + "-", StringComparison.Ordinal))
+                    ToastNotificationManagerCompat.History.Remove(shown.Tag, ReminderGroup);
+            }
         }
         catch (Exception ex) { Diagnostics.Swallowed(ex, "WindowsToastNotifier.RemoveReminder"); }
     }
@@ -99,8 +104,10 @@ internal sealed class WindowsToastNotifier : INotifier
             ToastArguments args = ToastArguments.Parse(e.Argument);
             if (!args.TryGetValue("action", out string? action) || string.IsNullOrEmpty(action)) return;
             args.TryGetValue("id", out string? id);
+            args.TryGetValue("flag", out string? flag);
             string? snooze = e.UserInput.TryGetValue(SnoozeInput, out object? value) ? value as string : null;
-            Activated?.Invoke(new NotificationActivation(action, string.IsNullOrEmpty(id) ? null : id, snooze));
+            Activated?.Invoke(new NotificationActivation(action, string.IsNullOrEmpty(id) ? null : id, snooze,
+                string.IsNullOrEmpty(flag) ? null : flag));
         }
         catch (Exception ex) { Diagnostics.Swallowed(ex, "WindowsToastNotifier.OnToastActivated"); }
     }

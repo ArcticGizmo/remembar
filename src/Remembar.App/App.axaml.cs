@@ -220,12 +220,12 @@ public sealed class App : Application, IAppShell
                 DateTime until = SnoozeChoices.Resolve(a.SnoozeChoice, DateTime.Now, _settings.AllDayReminderTime);
                 _store.Snooze(snoozeId, until.ToUniversalTime());
                 break;
-            case NotificationActions.Nudged when a.TodoId is { } nudgedId && _store.Get(nudgedId) is { Waiting: { } w }:
-                // Chased again: the wait restarts now and the next follow-up is the default interval away.
-                _store.SetWaiting(nudgedId, w.On, DateOnly.FromDateTime(DateTime.Now).AddDays(Math.Max(1, _settings.FollowUpDays)), w.FollowUpTime);
+            case NotificationActions.RevisitLater when a is { TodoId: { } laterId, FlagId: { } laterFlag }:
+                // Looked at, not settled: the next revisit is the default interval away.
+                _store.RevisitLater(laterId, laterFlag, DateOnly.FromDateTime(DateTime.Now), _settings.FollowUpDays);
                 break;
-            case NotificationActions.StopWaiting when a.TodoId is { } stopId:
-                _store.ClearWaiting(stopId);
+            case NotificationActions.ClearFlag when a is { TodoId: { } clearId, FlagId: { } clearFlag }:
+                _store.RemoveFlag(clearId, clearFlag);
                 break;
             case NotificationActions.Open when a.TodoId is { } openId && _store.Get(openId) is { Completed: false }:
                 // A reminder's body: open that item in the full window.

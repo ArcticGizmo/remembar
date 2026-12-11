@@ -132,7 +132,7 @@ internal sealed class TasksView : DockPanel
             Margin = new Thickness(12, 0),
         };
         var trailing = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
-        if (Ui.WaitingBadge(item, today) is { } waiting) trailing.Children.Add(waiting);
+        if (Ui.FlagBadges(item, today) is { } flags) trailing.Children.Add(flags);
         if (!string.IsNullOrWhiteSpace(item.Notes)) trailing.Children.Add(Ui.Icon(Icons.Notes, 13, ThemeTokens.TextFaint));
         if (item.ReminderMinutes is not null) trailing.Children.Add(Ui.Icon(Icons.Bell, 13, ThemeTokens.TextFaint));
         trailing.Children.Add(new TextBlock

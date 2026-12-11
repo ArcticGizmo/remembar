@@ -154,10 +154,11 @@ tests/Remembar.Tests           xUnit over Core
    - **Done is completed:** `TodoItem.Stage` and `Completed` are kept in step by the store. The UI says "done"
      throughout.
    - **The Done column** shows the last 2 days, newest first, so a slip can be dragged back. Older done tasks
-     leave the board but stay findable by **search** (title bar, Ctrl+F: title, notes, who it's waiting on).
-   - **"Waiting on…"** is a flag, not a column: who or what, since when, and a follow-up date. A follow-up
-     reminder fires on that date, with "Nudged, wait again" (+`FollowUpDays`, default 2) and "Stop waiting".
-     The start-up summary counts follow-ups due.
+     leave the board but stay findable by **search** (title bar, Ctrl+F: title, notes, flag reasons).
+   - **Flags** (since 2026-12-11, replacing the single "Waiting on…"): markers, not columns. A task carries any
+     number, each a kind (Waiting on, Blocker, Question, Other), a reason, since when, and an optional revisit date
+     typed like a due date. A revisit reminder fires then, with "Revisit later" (+`FollowUpDays`, default 2) and
+     "Clear flag". The start-up summary counts revisits due. Done clears them.
    - **The Tasks list and quick add** show a Doing group first. The strip is unchanged.
 5. **M5 CLI and distribution:**
    - **CLI:** built (2026-12-11). `remembar.com` with `add` / `list` / `done` / `snooze` / `open` / `watch --json`.

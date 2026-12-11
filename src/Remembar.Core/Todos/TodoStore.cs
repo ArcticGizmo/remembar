@@ -71,9 +71,24 @@ public sealed class TodoStore
 
     public TodoItem? Get(string id) => _items.Find(t => t.Id == id);
 
-    /// <summary>Keeps <see cref="TodoItem.Stage"/> and <see cref="TodoItem.Completed"/> saying the same thing.</summary>
+    /// <summary>Keeps <see cref="TodoItem.Stage"/> and <see cref="TodoItem.Completed"/> saying the same thing, and folds a
+    /// legacy waiting marker into a flag.</summary>
     internal static void Normalise(TodoItem item)
     {
+        item.Flags ??= [];
+        if (item.Waiting is { } w)
+        {
+            item.Flags.Insert(0, new TaskFlag
+            {
+                Kind = FlagKind.WaitingOn,
+                Reason = w.On,
+                SinceUtc = w.SinceUtc,
+                RevisitDate = w.FollowUpDate,
+                RevisitTime = w.FollowUpDate is null ? null : w.FollowUpTime,
+            });
+            item.Waiting = null;
+        }
+        foreach (TaskFlag flag in item.Flags) if (flag.RevisitDate is null) flag.RevisitTime = null;
         if (item.Completed && item.Stage != TaskStage.Done) item.Stage = TaskStage.Done;
         else if (!item.Completed && item.Stage == TaskStage.Done) item.Stage = TaskStage.Todo;
     }
@@ -103,7 +118,6 @@ public sealed class TodoStore
         if (Get(id) is not { } item) return false;
         edit(item);
         if (item.DueDate is null) item.DueTime = null;
-        if (item.Waiting is { FollowUpDate: null }) item.Waiting.FollowUpTime = null;
         Normalise(item);
         item.UpdatedUtc = _clock.GetUtcNow().UtcDateTime;
         Commit();
@@ -122,25 +136,49 @@ public sealed class TodoStore
         {
             t.CompletedUtc = _clock.GetUtcNow().UtcDateTime;
             t.SnoozedUntilUtc = null;
-            t.Waiting = null; // nothing left to chase
+            t.Flags.Clear(); // nothing left to chase
         }
         if (!done) t.CompletedUtc = null;
         t.Completed = done;
         t.Stage = stage;
     });
 
-    /// <summary>Flags a task as waiting on <paramref name="on"/> since now, following up at <paramref name="followUp"/>
-    /// (null: no follow-up). Re-flagging (a nudge) restarts the "since".</summary>
-    public bool SetWaiting(string id, string on, DateOnly? followUp, TimeOnly? followUpTime = null) => Update(id, t =>
-        t.Waiting = new WaitingInfo
+    /// <summary>Raises a flag on a task, since now. Returns it, or null when there's no such task.</summary>
+    public TaskFlag? AddFlag(string id, FlagKind kind, string reason, DateOnly? revisit = null, TimeOnly? revisitTime = null)
+    {
+        TaskFlag? added = null;
+        Update(id, t =>
         {
-            On = on.Trim(),
-            SinceUtc = _clock.GetUtcNow().UtcDateTime,
-            FollowUpDate = followUp,
-            FollowUpTime = followUp is null ? null : followUpTime,
+            added = new TaskFlag
+            {
+                Kind = kind,
+                Reason = reason.Trim(),
+                SinceUtc = _clock.GetUtcNow().UtcDateTime,
+                RevisitDate = revisit,
+                RevisitTime = revisit is null ? null : revisitTime,
+            };
+            t.Flags.Add(added);
         });
+        return added;
+    }
 
-    public bool ClearWaiting(string id) => Update(id, t => t.Waiting = null);
+    /// <summary>Edits one flag (its kind, reason, revisit). False when the task or flag isn't there.</summary>
+    public bool UpdateFlag(string id, string flagId, Action<TaskFlag> edit)
+    {
+        if (Get(id)?.Flags.Find(fl => fl.Id == flagId) is null) return false;
+        return Update(id, t => edit(t.Flags.First(fl => fl.Id == flagId)));
+    }
+
+    /// <summary>Puts a flag's revisit <paramref name="days"/> after <paramref name="today"/> (a toast's "Revisit later"),
+    /// keeping its time of day.</summary>
+    public bool RevisitLater(string id, string flagId, DateOnly today, int days) =>
+        UpdateFlag(id, flagId, fl => fl.RevisitDate = today.AddDays(Math.Max(1, days)));
+
+    public bool RemoveFlag(string id, string flagId)
+    {
+        if (Get(id)?.Flags.Find(fl => fl.Id == flagId) is null) return false;
+        return Update(id, t => t.Flags.RemoveAll(fl => fl.Id == flagId));
+    }
 
     public bool Snooze(string id, DateTime untilUtc) => Update(id, t => t.SnoozedUntilUtc = untilUtc);
 

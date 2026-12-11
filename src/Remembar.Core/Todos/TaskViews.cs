@@ -36,18 +36,21 @@ public static class TaskViews
     }
 
     /// <summary>
-    /// Search: every word of <paramref name="query"/> appears (case-insensitively) in the title, the notes, or who it's
-    /// waiting on. An empty query matches everything. Done tasks are searchable however long ago they were done.
+    /// Search: every word of <paramref name="query"/> appears (case-insensitively) in the title, the notes, or a flag's
+    /// reason. An empty query matches everything. Done tasks are searchable however long ago they were done.
     /// </summary>
     public static bool Matches(TodoItem item, string? query)
     {
         if (string.IsNullOrWhiteSpace(query)) return true;
-        string haystack = $"{item.Title}\n{item.Notes}\n{item.Waiting?.On}";
+        string haystack = $"{item.Title}\n{item.Notes}\n{string.Join('\n', item.Flags.Select(fl => fl.Reason))}";
         return query.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                     .All(word => haystack.Contains(word, StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>True when a waiting task's follow-up date has arrived (today or earlier).</summary>
-    public static bool FollowUpDue(TodoItem item, DateOnly today) =>
-        !item.Completed && item.Waiting?.FollowUpDate is { } d && d <= today;
+    /// <summary>True when a flag's revisit date has arrived (today or earlier).</summary>
+    public static bool RevisitDue(TaskFlag flag, DateOnly today) => flag.RevisitDate is { } d && d <= today;
+
+    /// <summary>True when an outstanding task has a flag due a revisit.</summary>
+    public static bool AnyRevisitDue(TodoItem item, DateOnly today) =>
+        !item.Completed && item.Flags.Any(fl => RevisitDue(fl, today));
 }

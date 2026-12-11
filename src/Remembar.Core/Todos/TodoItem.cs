@@ -4,9 +4,53 @@
 /// the store keeps the two in step.</summary>
 public enum TaskStage { Todo, Doing, Done }
 
+/// <summary>What kind of flag: why a task is held up or needs another look.</summary>
+public enum FlagKind
+{
+    /// <summary>Waiting on someone or something (the reason says who or what).</summary>
+    WaitingOn,
+    /// <summary>Something is in the way.</summary>
+    Blocker,
+    /// <summary>An open question to settle.</summary>
+    Question,
+    /// <summary>Anything else worth coming back to.</summary>
+    Other,
+}
+
 /// <summary>
-/// "Waiting on someone": not a stage, a flag a task in any column can carry. Who or what it's waiting on, since when,
-/// and when to follow up (a reminder fires then). Wall-clock local like the due date.
+/// A flag on a task: not a stage, a marker a task in any column can carry, several at once and of different kinds.
+/// Why it's flagged, since when, and when to revisit it (a reminder fires then). Revisit is wall-clock local like the
+/// due date: a date, and a time unless it's all day.
+/// </summary>
+public sealed class TaskFlag
+{
+    /// <summary>Stable within its task (short: it goes in a toast tag beside the task id).</summary>
+    public string Id { get; set; } = NewId();
+
+    public FlagKind Kind { get; set; }
+
+    /// <summary>Why: who it's waiting on, what's blocking, the question. May be empty.</summary>
+    public string Reason { get; set; } = "";
+
+    public DateTime SinceUtc { get; set; } = DateTime.UtcNow;
+    public DateOnly? RevisitDate { get; set; }
+    public TimeOnly? RevisitTime { get; set; }
+
+    /// <summary>The local instant the revisit reminder fires: its time, or the all-day time on its date.</summary>
+    public DateTime? RevisitPoint(TimeOnly allDayTime) =>
+        RevisitDate is { } d ? d.ToDateTime(RevisitTime ?? allDayTime) : null;
+
+    public TaskFlag Clone() => new()
+    {
+        Id = Id, Kind = Kind, Reason = Reason, SinceUtc = SinceUtc, RevisitDate = RevisitDate, RevisitTime = RevisitTime,
+    };
+
+    public static string NewId() => Guid.NewGuid().ToString("n")[..8];
+}
+
+/// <summary>
+/// The single "waiting on someone" marker from before flags. Only read from older files: the store turns it into a
+/// <see cref="FlagKind.WaitingOn"/> flag on load and never writes it again.
 /// </summary>
 public sealed class WaitingInfo
 {
@@ -62,7 +106,11 @@ public sealed class TodoItem
     /// <summary>To do, Doing or Done (the board's columns). Done ⇔ <see cref="Completed"/>.</summary>
     public TaskStage Stage { get; set; }
 
-    /// <summary>Set while the task is waiting on someone or something; null otherwise.</summary>
+    /// <summary>Its flags, in the order they were raised.</summary>
+    public List<TaskFlag> Flags { get; set; } = [];
+
+    /// <summary>Legacy: the pre-flags waiting marker, read from older files and folded into <see cref="Flags"/> by the
+    /// store. Always null in memory after a load.</summary>
     public WaitingInfo? Waiting { get; set; }
 
     public bool Completed { get; set; }
@@ -91,6 +139,7 @@ public sealed class TodoItem
         ReminderMinutes = ReminderMinutes is null ? null : [.. ReminderMinutes],
         SnoozedUntilUtc = SnoozedUntilUtc,
         Stage = Stage,
+        Flags = Flags.Select(fl => fl.Clone()).ToList(),
         Waiting = Waiting?.Clone(),
         FiredReminders = [.. FiredReminders],
         Completed = Completed,

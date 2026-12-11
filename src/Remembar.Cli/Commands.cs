@@ -163,7 +163,7 @@ internal sealed class Commands(ControlEndpoint endpoint, Output o)
 
     private const int MaxTitle = 50;
 
-    /// <summary>"3f2a1c  Call Bob  Tomorrow 3:00 pm  waiting on Sam": the id, the title, then what's known about it.</summary>
+    /// <summary>"3f2a1c  Call Bob  Tomorrow 3:00 pm  Waiting on Sam": the id, the title, then what's known about it.</summary>
     private string Row(TaskLine t, int width = 0, bool due = true)
     {
         string title = t.Title.Length > MaxTitle ? t.Title[..(MaxTitle - 3)] + "..." : t.Title;
@@ -174,8 +174,8 @@ internal sealed class Commands(ControlEndpoint endpoint, Output o)
             string colour = t.Bucket switch { TaskWords.Overdue => Output.Red, TaskWords.Upcoming => Output.Yellow, _ => "" };
             parts.Add(colour.Length > 0 && t.Stage != TaskWords.Done ? o.Paint(text, colour) : text);
         }
-        if (t.Waiting is { } w)
-            parts.Add(o.Paint(w.FollowUpDue ? $"waiting on {w.On}, follow up" : $"waiting on {w.On}", Output.Cyan));
+        foreach (FlagLine f in t.Flags ?? [])
+            parts.Add(o.Paint(f.RevisitDue ? $"{f.Text} (revisit now)" : f.Text, f.RevisitDue ? Output.Yellow : Output.Cyan));
         return string.Join("  ", parts).TrimEnd();
     }
 
@@ -193,7 +193,7 @@ internal sealed class Commands(ControlEndpoint endpoint, Output o)
             $"{c.Later} later",
         };
         if (c.Doing > 0) parts.Add($"{c.Doing} in progress");
-        if (c.FollowUpsDue > 0) parts.Add(o.Paint($"{c.FollowUpsDue} to follow up", Output.Cyan));
+        if (c.RevisitsDue > 0) parts.Add(o.Paint($"{c.RevisitsDue} to revisit", Output.Cyan));
         o.Line($"{o.Paint(Now, Output.Dim)}  {string.Join(" · ", parts)}");
     }
 }

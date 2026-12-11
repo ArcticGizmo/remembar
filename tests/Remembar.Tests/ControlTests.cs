@@ -229,7 +229,7 @@ public sealed class ControlHandlerTests : IDisposable
         Store.SetStage(doing.Id, TaskStage.Doing);
         Store.Add("someday");
         TodoItem waiting = Store.Add("chase quote");
-        Store.SetWaiting(waiting.Id, "Sam", new DateOnly(2026, 12, 11));
+        Store.AddFlag(waiting.Id, FlagKind.WaitingOn, "Sam", new DateOnly(2026, 12, 11));
         TodoItem done = Store.Add("done one");
         Store.SetCompleted(done.Id, true);
 
@@ -239,9 +239,10 @@ public sealed class ControlHandlerTests : IDisposable
         Assert.Equal(1, s.Counts.Overdue);
         Assert.Equal(3, s.Counts.Later);
         Assert.Equal(1, s.Counts.Doing);
-        Assert.Equal(1, s.Counts.Waiting);
-        Assert.Equal(1, s.Counts.FollowUpsDue);
-        Assert.True(s.Tasks[3].Waiting!.FollowUpDue);
+        Assert.Equal(1, s.Counts.Flagged);
+        Assert.Equal(1, s.Counts.RevisitsDue);
+        FlagLine flag = Assert.Single(s.Tasks[3].Flags!);
+        Assert.Equal(("waitingOn", "Waiting on Sam", true), (flag.Kind, flag.Text, flag.RevisitDue));
 
         TaskSnapshot all = Send(ControlRequest.List, all: true).Snapshot!;
         Assert.Equal("done one", all.Tasks[^1].Title);
@@ -272,7 +273,7 @@ public sealed class ControlHandlerTests : IDisposable
     {
         TodoItem item = Store.Add("call Bob", new DateOnly(2026, 12, 12), new TimeOnly(15, 0));
         string json = JsonSerializer.Serialize(Handler.Snapshot(), IpcJson.Snapshot);
-        Assert.StartsWith("""{"type":"snapshot","schema":1,"counts":{"overdue":0,"upcoming":0,"later":1,"doing":0,"waiting":0,"followUpsDue":0},"tasks":[{""", json);
+        Assert.StartsWith("""{"type":"snapshot","schema":1,"counts":{"overdue":0,"upcoming":0,"later":1,"doing":0,"flagged":0,"revisitsDue":0},"tasks":[{""", json);
         Assert.Contains($$"""
             "id":"{{item.Id}}","title":"call Bob","stage":"todo","group":"later","bucket":"later","due":"2026-12-12","time":"15:00:00","dueText":"Tomorrow 15:00"
             """, json);

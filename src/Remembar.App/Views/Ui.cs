@@ -186,32 +186,64 @@ internal static class Ui
     /// <summary>A list-group heading (In progress, Overdue, Coming up, Later).</summary>
     public static Control GroupCaption(Remembar.Todos.TaskGroup group, Thickness margin) => IconCaption(Group(group), margin);
 
-    /// <summary>"⏳ Sam · follow up Fri": the waiting badge on list rows and board cards. Amber once the follow-up
-    /// is due. Null when the task isn't waiting.</summary>
-    public static Control? WaitingBadge(Remembar.Todos.TodoItem item, DateOnly today)
+    /// <summary>A flag kind's icon and colour token.</summary>
+    public static (string Icon, string Token) FlagLook(Remembar.Todos.FlagKind kind) => kind switch
     {
-        if (item.Waiting is not { } w) return null;
-        bool due = Remembar.Todos.TaskViews.FollowUpDue(item, today);
-        string text = w.On.Length > 0 ? w.On : "Waiting";
-        if (w.FollowUpDate is { } d)
+        Remembar.Todos.FlagKind.WaitingOn => (Icons.Waiting, ThemeTokens.Info),
+        Remembar.Todos.FlagKind.Blocker => (Icons.Block, ThemeTokens.Danger),
+        Remembar.Todos.FlagKind.Question => (Icons.Help, ThemeTokens.Accent),
+        _ => (Icons.Flag, ThemeTokens.TextMuted),
+    };
+
+    /// <summary>"Fri", "today", "tomorrow": a revisit date as a badge says it.</summary>
+    public static string RevisitDay(DateOnly date, DateOnly today)
+    {
+        string day = Remembar.Parsing.DueFormat.Day(date, today, System.Globalization.CultureInfo.CurrentCulture);
+        return day is "Today" or "Tomorrow" or "Yesterday" ? day.ToLowerInvariant() : day;
+    }
+
+    /// <summary>
+    /// The flags on list rows and board cards: each its kind's icon and its reason ("⛔ no API key · revisit Fri"), the
+    /// text amber once a revisit is due. Two at most, then "+N". Null when the task has none. <paramref name="wrap"/>
+    /// lets them wrap onto further lines (board cards); otherwise they sit in one row (list rows).
+    /// </summary>
+    public static Control? FlagBadges(Remembar.Todos.TodoItem item, DateOnly today, bool wrap = false)
+    {
+        if (item.Flags.Count == 0) return null;
+        Panel row = wrap
+            ? new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 10, LineSpacing = 2 }
+            : new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
+        foreach (Remembar.Todos.TaskFlag flag in item.Flags.Take(2))
         {
-            string day = Remembar.Parsing.DueFormat.Day(d, today, System.Globalization.CultureInfo.CurrentCulture);
-            text += due ? " · follow up now" : $" · follow up {(day is "Today" or "Tomorrow" ? day.ToLowerInvariant() : day)}";
-        }
-        string token = due ? ThemeTokens.Warning : ThemeTokens.TextMuted;
-        var badge = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 4,
-            VerticalAlignment = VerticalAlignment.Center,
-            Children =
+            bool due = !item.Completed && Remembar.Todos.TaskViews.RevisitDue(flag, today);
+            (string icon, string token) = FlagLook(flag.Kind);
+            string text = flag.Reason.Trim().Length > 0 ? flag.Reason.Trim() : Remembar.Todos.FlagText.Label(flag.Kind);
+            if (flag.RevisitDate is { } d) text += due ? " · revisit now" : $" · revisit {RevisitDay(d, today)}";
+            var badge = new StackPanel
             {
-                Icon(Icons.Waiting, 12, token),
-                new TextBlock { Text = text, FontSize = 12, Foreground = Brush(token), VerticalAlignment = VerticalAlignment.Center },
-            },
-        };
-        ToolTip.SetTip(badge, w.On.Length > 0 ? $"Waiting on {w.On}" : "Waiting on someone");
-        return badge;
+                Orientation = Orientation.Horizontal,
+                Spacing = 4,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    Icon(icon, 12, token),
+                    new TextBlock
+                    {
+                        Text = text,
+                        FontSize = 12,
+                        MaxWidth = 220,
+                        TextTrimming = TextTrimming.CharacterEllipsis,
+                        Foreground = Brush(due ? ThemeTokens.Warning : ThemeTokens.TextMuted),
+                        VerticalAlignment = VerticalAlignment.Center,
+                    },
+                },
+            };
+            ToolTip.SetTip(badge, Remembar.Todos.FlagText.Describe(flag));
+            row.Children.Add(badge);
+        }
+        if (item.Flags.Count > 2)
+            row.Children.Add(new TextBlock { Text = $"+{item.Flags.Count - 2}", FontSize = 12, Foreground = Brush(ThemeTokens.TextFaint), VerticalAlignment = VerticalAlignment.Center });
+        return row;
     }
 
     private static Control IconCaption((string Icon, string Label, string Token) look, Thickness margin)
@@ -269,6 +301,11 @@ internal static class Icons
 
     public const string Edit = "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z";
     public const string Doing = "M10 16.5l6-4.5-6-4.5v9zM12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z";
+    public const string Flag = "M14.4 6L14 4H5v17h2v-7h5.6l.4 2h7V6z";
+    public const string Block = "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zM4 12c0-4.42 3.58-8 8-8 1.85 0 3.55.63 4.9 1.69L5.69 16.9C4.63 15.55 4 13.85 4 12zm8 8c-1.85 0-3.55-.63-4.9-1.69L18.31 7.1C19.37 8.45 20 10.15 20 12c0 4.42-3.58 8-8 8z";
+    public const string Help = "M11 18h2v-2h-2v2zm1-16C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-14c-2.21 0-4 1.79-4 4h2c0-1.1.9-2 2-2s2 .9 2 2c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5 0-2.21-1.79-4-4-4z";
+    public const string MoreVert = "M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z";
+    public const string BellOff = "M20 18.69L7.84 6.14 5.27 3.49 4 4.76l2.8 2.8v.01c-.52.99-.8 2.16-.8 3.42v5l-2 2v1h13.73l2 2L21 19.72l-1-1.03zM12 22c1.11 0 2-.89 2-2h-4c0 1.11.89 2 2 2zm6-7.32V11c0-3.08-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68c-.15.03-.29.08-.42.12-.1.03-.2.07-.3.11h-.01c-.01 0-.01 0-.02.01-.23.09-.46.2-.68.31 0 0-.01 0-.01.01L18 14.68z";
     public const string Waiting = "M6 2v6h.01L6 8.01 10 12l-4 4 .01.01H6V22h12v-5.99h-.01L18 16l-4-4 4-3.99-.01-.01H18V2H6zm10 14.5V20H8v-3.5l4-4 4 4zm-4-5l-4-4V4h8v3.5l-4 4z";
     public const string Search = "M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z";
     public const string Back = "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z";

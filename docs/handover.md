@@ -8,7 +8,7 @@ working session, and updated the same day after the second (the M5 CLI). Read `C
 - **M1–M4 are built** and on `main` on GitHub (`ArcticGizmo/remembar`, public):
   - **M1 core and quick add:** the parser, reminders, the start-up summary, the quick-add palette.
   - **Installable builds:** `publish.bat` packs a Velopack Setup.exe per architecture.
-  - **M2 the window and settings, M3 the strip, M4 Kanban:** done tasks, the waiting flag, search.
+  - **M2 the window and settings, M3 the strip, M4 Kanban:** done tasks, flags, search.
   - **M5, most of it:** the CLI (`remembar.com`), the control pipe, the PATH entry, `remembar.com` in
     `publish.bat`, `release.yml` and CI's ARM64 leg, and `install.ps1` (with `tools/test-install.ps1`, run in CI).
     The in-app updater is still to do.
@@ -68,7 +68,12 @@ working session, and updated the same day after the second (the M5 CLI). Read `C
 - **Stage and done:** `Stage` (To do / Doing / Done) and `Completed` are one fact. Change them only through
   `TodoStore.SetStage`/`SetCompleted`.
   - The board's Done column shows the last 2 days; search finds older ones.
-  - **Waiting** is a flag, not a stage. Its follow-up is `ReminderKind.FollowUp`, and a nudge re-arms it.
+  - **Flags** are markers, not stages, several per task (Waiting on, Blocker, Question, Other), each with an optional
+    revisit reminder (`ReminderKind.Revisit`). They replaced the single "waiting" marker, which old files still
+    carry and the store folds into a flag on load.
+  - **The task editor:** status is a dropdown (Done is marking it done), then Flag and a ⋯ menu (Delete). The
+    reminders sit behind a chip beside the due date that counts down to the next alert; flag and reminder
+    editing open in an in-window modal (`ModalHost`).
 - **Natural language** comes from a hand-rolled parser (`Core/Parsing/DueParser`).
   - It's pinned by a large test table, English only.
   - Numeric dates follow the Windows locale.
@@ -116,7 +121,7 @@ These were built and render headless, but only the user can confirm them:
   `remembar.com`. ILC compiles it with no AOT warnings; CI's ARM64 leg and `release.yml` do the real link.
 
 - **Input:** the global hotkey and rebinding it, and focus when the palette opens from a second launch.
-- **Notifications:** Done, Snooze and the follow-up buttons, and clicking a reminder to open its task.
+- **Notifications:** Done, Snooze, a revisit's "Revisit later" and "Clear flag", and clicking a reminder to open its task.
 - **The strip:** dragging across edges and monitors (and the snap preview, especially across monitors with
   different scaling), showing on every virtual desktop, hiding for full screen.
   - The preview once showed an opaque box on the top edge only (fine on the others). It was two windows, one a 3 px

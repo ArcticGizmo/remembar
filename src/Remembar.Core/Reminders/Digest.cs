@@ -14,10 +14,10 @@ public sealed class Digest
     public required IReadOnlyList<TodoItem> DueToday { get; init; }
     public required IReadOnlyList<TodoItem> ComingUp { get; init; }
 
-    /// <summary>Tasks waiting on someone whose follow-up date has arrived.</summary>
-    public IReadOnlyList<TodoItem> FollowUps { get; init; } = [];
+    /// <summary>Flags whose revisit date has arrived, with their tasks.</summary>
+    public IReadOnlyList<(TodoItem Item, TaskFlag Flag)> Revisits { get; init; } = [];
 
-    public bool IsEmpty => Overdue.Count == 0 && DueToday.Count == 0 && ComingUp.Count == 0 && FollowUps.Count == 0;
+    public bool IsEmpty => Overdue.Count == 0 && DueToday.Count == 0 && ComingUp.Count == 0 && Revisits.Count == 0;
 
     /// <summary>"2 overdue · 3 due today · 1 coming up", omitting empty parts.</summary>
     public string Headline
@@ -28,7 +28,7 @@ public sealed class Digest
             if (Overdue.Count > 0) parts.Add($"{Overdue.Count} overdue");
             if (DueToday.Count > 0) parts.Add($"{DueToday.Count} due today");
             if (ComingUp.Count > 0) parts.Add($"{ComingUp.Count} coming up");
-            if (FollowUps.Count > 0) parts.Add($"{FollowUps.Count} to follow up");
+            if (Revisits.Count > 0) parts.Add($"{Revisits.Count} to revisit");
             return parts.Count == 0 ? "Nothing due" : string.Join(" · ", parts);
         }
     }
@@ -39,7 +39,7 @@ public sealed class Digest
         DateOnly today = DateOnly.FromDateTime(nowLocal);
         var all = Overdue.Concat(DueToday).Concat(ComingUp)
             .Select(t => $"{t.Title} ({DueFormat.Due(t, today, culture)})")
-            .Concat(FollowUps.Select(t => $"Follow up: {t.Title}" + (t.Waiting is { On.Length: > 0 } w ? $" ({w.On})" : "")))
+            .Concat(Revisits.Select(r => $"Revisit: {r.Item.Title} ({FlagText.Describe(r.Flag)})"))
             .ToList();
         var lines = all.Take(max).ToList();
         if (all.Count > max) lines[^1] += $"  +{all.Count - max} more";
@@ -59,7 +59,9 @@ public sealed class Digest
             else if (bucket == TodoBucket.Upcoming)
                 (item.DueDate == today ? dueToday : comingUp).Add(item);
         }
-        var followUps = items.Where(t => TaskViews.FollowUpDue(t, today)).ToList();
-        return new Digest { Overdue = overdue, DueToday = dueToday, ComingUp = comingUp, FollowUps = followUps };
+        var revisits = items.Where(t => !t.Completed)
+            .SelectMany(t => t.Flags.Where(fl => TaskViews.RevisitDue(fl, today)).Select(fl => (t, fl)))
+            .ToList();
+        return new Digest { Overdue = overdue, DueToday = dueToday, ComingUp = comingUp, Revisits = revisits };
     }
 }

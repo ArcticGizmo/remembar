@@ -46,7 +46,8 @@ public interface IForegroundActivator
 /// <param name="Action">One of the <see cref="NotificationActions"/> names.</param>
 /// <param name="TodoId">The item a reminder toast was about, or null.</param>
 /// <param name="SnoozeChoice">The value picked in a reminder's snooze box (see <see cref="Reminders.SnoozeChoices"/>), or null.</param>
-public sealed record NotificationActivation(string Action, string? TodoId, string? SnoozeChoice);
+/// <param name="FlagId">The flag a revisit toast was about, or null.</param>
+public sealed record NotificationActivation(string Action, string? TodoId, string? SnoozeChoice, string? FlagId = null);
 
 /// <summary>The action names a notification can carry back.</summary>
 public static class NotificationActions
@@ -55,17 +56,17 @@ public static class NotificationActions
     public const string Complete = "complete";
     public const string Snooze = "snooze";
 
-    /// <summary>A follow-up's "Nudged, wait again": restart the wait and push the follow-up out.</summary>
-    public const string Nudged = "nudged";
+    /// <summary>A revisit's "Revisit later": push the flag's revisit date out.</summary>
+    public const string RevisitLater = "revisit-later";
 
-    /// <summary>A follow-up's "Stop waiting": clear the waiting flag.</summary>
-    public const string StopWaiting = "stop-waiting";
+    /// <summary>A revisit's "Clear flag": take the flag off.</summary>
+    public const string ClearFlag = "clear-flag";
 }
 
 /// <summary>A reminder notification for one item.</summary>
-/// <param name="IsFollowUp">A follow-up on a task that's waiting on someone (different buttons, its own slot, so it
-/// doesn't replace the task's due reminder).</param>
-public sealed record ReminderNotice(string TodoId, string Title, string Body, bool IsFollowUp = false);
+/// <param name="FlagId">Set for a flag's revisit (different buttons, and its own slot, so it doesn't replace the task's
+/// due reminder or another flag's revisit).</param>
+public sealed record ReminderNotice(string TodoId, string Title, string Body, string? FlagId = null);
 
 /// <summary>
 /// Raises OS notifications (the Windows Action Center). Best-effort by contract: a notification the OS drops

@@ -192,12 +192,17 @@ internal sealed class KanbanView : Grid
                 },
             });
         }
-        if (Ui.WaitingBadge(item, today) is { } waiting) meta.Children.Add(waiting);
         if (!string.IsNullOrWhiteSpace(item.Notes)) meta.Children.Add(Ui.Icon(Icons.Notes, 12, ThemeTokens.TextFaint));
         if (item.ReminderMinutes is not null && !done) meta.Children.Add(Ui.Icon(Icons.Bell, 12, ThemeTokens.TextFaint));
 
         var body = new StackPanel { Children = { title } };
         if (meta.Children.Count > 0) body.Children.Add(meta);
+        // Flags on a line of their own, wrapping: a card is too narrow to run them beside the date.
+        if (!done && Ui.FlagBadges(item, today, wrap: true) is { } flags)
+        {
+            flags.Margin = new Thickness(0, 4, 0, 0);
+            body.Children.Add(flags);
+        }
 
         var card = new Border
         {
@@ -232,7 +237,8 @@ internal sealed class KanbanView : Grid
             if (stage != item.Stage) menu.Items.Add(Item($"Move to {label}", () => MoveTo(item, stage)));
         menu.Items.Add(new Separator());
         menu.Items.Add(Item("Edit…", () => _open(item.Id)));
-        if (item.Waiting is not null) menu.Items.Add(Item("Stop waiting", () => _shell.Store.ClearWaiting(item.Id)));
+        foreach (TaskFlag flag in item.Flags.ToList())
+            menu.Items.Add(Item($"Clear flag: {FlagText.Describe(flag)}", () => _shell.Store.RemoveFlag(item.Id, flag.Id)));
         menu.Items.Add(Item("Delete", () => { _shell.Store.Delete(item.Id); _shell.ItemGone(item.Id); }));
         menu.Open(anchor);
     }

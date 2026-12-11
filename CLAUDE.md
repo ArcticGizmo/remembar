@@ -74,10 +74,13 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
   `Completed` and `todos.json` for stability. The statuses read **Todo / In progress / Done** (`Ui.StageLabel`); the
   model's `TaskStage.Doing` and the CLI JSON's `"doing"` keep their names.
 - **Stage and done are one fact.** `TodoItem.Stage` (To do / Doing / Done) and `Completed` must agree; go through
-  `TodoStore.SetStage`/`SetCompleted` (which stamp `CompletedUtc` and clear snooze and waiting), never set either
+  `TodoStore.SetStage`/`SetCompleted` (which stamp `CompletedUtc` and clear snooze and flags), never set either
   directly. The store normalises on load and on every `Update`.
-- **"Waiting on…" is a flag, not a stage** (`TodoItem.Waiting`): its follow-up is a reminder kind of its own
-  (`ReminderKind.FollowUp`, key `followup|<point>`, so a nudge that moves the date re-arms it).
+- **Flags are markers, not stages** (`TodoItem.Flags`, several per task: `FlagKind` Waiting on / Blocker / Question /
+  Other, a reason, an optional revisit date read like the due date). Each revisit is a reminder of its own
+  (`ReminderKind.Revisit`, key `flag|<flagId>|<point>`, so "Revisit later" moving the date re-arms it). Change them
+  through `TodoStore.AddFlag`/`UpdateFlag`/`RemoveFlag`/`RevisitLater`. The old single `Waiting` is read from
+  older files only and folded into a Waiting-on flag on load; never write it. Flag wording lives in `FlagText`.
 
 - **Windows talk to the app through `IAppShell`**, never `App` directly: the store, settings, `SaveSettings()`
   (persists and applies live: theme, reminder schedule), hotkey rebinding, and opening the palette or a window. The

@@ -288,13 +288,16 @@ internal sealed class MainWindow : Window
     public void Refresh()
     {
         UpdateCount();
-        if (_editor is not null) return;
+        if (_editor is not null) { _editor.Refresh(); return; } // the reminder countdown, revisits coming due
         if (_current == MainPage.Tasks) _tasks.Refresh();
         else if (_current == MainPage.Kanban) _board.Refresh();
     }
 
     /// <summary>Headless render only.</summary>
     internal TasksView Tasks => _tasks;
+
+    /// <summary>Headless render only: the open task, if any.</summary>
+    internal ItemEditor? Editor => _editor;
 
     /// <summary>Headless render only: types into the search box.</summary>
     internal void PoseSearch(string text) => _search.Text = text;
@@ -320,7 +323,11 @@ internal sealed class MainWindow : Window
         UpdateCount();
         // The open task was deleted elsewhere (another window, quick add): nothing left to edit.
         if (_editor?.ItemId is { } id && _shell.Store.Get(id) is null) Navigate(_current);
-        else UpdateNavButtons(); // a deleted task drops out of the trail
+        else
+        {
+            _editor?.Refresh(); // a toast's "Clear flag", a snooze, a reminder going off
+            UpdateNavButtons(); // a deleted task drops out of the trail
+        }
     }
 
     private void OnKey(object? sender, KeyEventArgs e)

@@ -3,7 +3,7 @@ using Remembar.Todos;
 
 namespace Remembar.Tests;
 
-/// <summary>Stages, the waiting flag and follow-ups, the board's columns, and search. "Now" is Wed 9 Dec 2026, 10:30.</summary>
+/// <summary>Stages, flags and their revisits, the board's columns, and search. "Now" is Wed 9 Dec 2026, 10:30.</summary>
 public sealed class TaskViewsTests : IDisposable
 {
     private static readonly DateTime Now = new(2026, 12, 9, 10, 30, 0);
@@ -44,13 +44,14 @@ public sealed class TaskViewsTests : IDisposable
     }
 
     [Fact]
-    public void Done_clears_the_waiting_flag()
+    public void Done_clears_the_flags()
     {
         TodoStore store = TodoStore.LoadFrom(FilePath);
         TodoItem t = store.Add("x");
-        store.SetWaiting(t.Id, "Sam", Today.AddDays(2));
+        store.AddFlag(t.Id, FlagKind.WaitingOn, "Sam", Today.AddDays(2));
+        store.AddFlag(t.Id, FlagKind.Blocker, "no key");
         store.SetStage(t.Id, TaskStage.Done);
-        Assert.Null(t.Waiting);
+        Assert.Empty(t.Flags);
     }
 
     [Fact]
@@ -63,47 +64,133 @@ public sealed class TaskViewsTests : IDisposable
     }
 
     [Fact]
-    public void Stage_and_waiting_round_trip()
+    public void Stage_and_flags_round_trip()
     {
         TodoStore store = TodoStore.LoadFrom(FilePath);
         TodoItem t = store.Add("x");
         store.SetStage(t.Id, TaskStage.Doing);
-        store.SetWaiting(t.Id, "  Sam  ", Today.AddDays(2), new TimeOnly(14, 0));
+        TaskFlag waiting = store.AddFlag(t.Id, FlagKind.WaitingOn, "  Sam  ", Today.AddDays(2), new TimeOnly(14, 0))!;
+        store.AddFlag(t.Id, FlagKind.Question, "which colour?");
         TodoItem back = TodoStore.LoadFrom(FilePath).Get(t.Id)!;
         Assert.Equal(TaskStage.Doing, back.Stage);
-        Assert.Equal("Sam", back.Waiting!.On);
-        Assert.Equal(Today.AddDays(2), back.Waiting.FollowUpDate);
-        Assert.Equal(new TimeOnly(14, 0), back.Waiting.FollowUpTime);
+        Assert.Equal([FlagKind.WaitingOn, FlagKind.Question], back.Flags.Select(fl => fl.Kind));
+        Assert.Equal("Sam", back.Flags[0].Reason);
+        Assert.Equal(waiting.Id, back.Flags[0].Id);
+        Assert.Equal(Today.AddDays(2), back.Flags[0].RevisitDate);
+        Assert.Equal(new TimeOnly(14, 0), back.Flags[0].RevisitTime);
+        Assert.Null(back.Flags[1].RevisitDate);
         Assert.Contains("\"doing\"", File.ReadAllText(FilePath), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\"waiting\"", File.ReadAllText(FilePath));
     }
 
-    // ── Follow-ups ────────────────────────────────────────────────────────────────────────────────────────
+    [Fact]
+    public void A_file_from_before_flags_turns_waiting_into_a_flag()
+    {
+        File.WriteAllText(FilePath, """
+            { "version": 1, "todos": [ { "id": "a", "title": "chase quote",
+              "waiting": { "on": "Dave", "sinceUtc": "2026-12-01T00:00:00Z", "followUpDate": "2026-12-10", "followUpTime": "14:00:00" } } ] }
+            """);
+        TodoItem t = TodoStore.LoadFrom(FilePath).Get("a")!;
+        Assert.Null(t.Waiting);
+        TaskFlag flag = Assert.Single(t.Flags);
+        Assert.Equal((FlagKind.WaitingOn, "Dave", new DateOnly(2026, 12, 10), new TimeOnly(14, 0)),
+            (flag.Kind, flag.Reason, flag.RevisitDate, flag.RevisitTime));
+        Assert.Equal(new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc), flag.SinceUtc);
+    }
 
     [Fact]
-    public void A_follow_up_fires_alongside_a_due_reminder_and_only_once()
+    public void Flags_are_edited_and_removed_one_at_a_time()
     {
-        var t = new TodoItem { Title = "x", DueDate = Today.AddDays(1), Waiting = new WaitingInfo { On = "Sam", FollowUpDate = Today } };
+        TodoStore store = TodoStore.LoadFrom(FilePath);
+        TodoItem t = store.Add("x");
+        TaskFlag a = store.AddFlag(t.Id, FlagKind.Blocker, "no key", Today)!;
+        TaskFlag b = store.AddFlag(t.Id, FlagKind.WaitingOn, "Sam")!;
+        Assert.True(store.RevisitLater(t.Id, a.Id, Today, 3));
+        Assert.Equal(Today.AddDays(3), t.Flags[0].RevisitDate);
+        Assert.True(store.UpdateFlag(t.Id, b.Id, fl => fl.RevisitDate = null));
+        Assert.True(store.RemoveFlag(t.Id, a.Id));
+        Assert.Equal([b.Id], t.Flags.Select(fl => fl.Id));
+        Assert.False(store.RemoveFlag(t.Id, "nope"));
+        Assert.False(store.UpdateFlag(t.Id, "nope", _ => { }));
+    }
+
+    // ── Revisits ──────────────────────────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void Each_flag_revisit_fires_alongside_a_due_reminder_and_only_once()
+    {
+        var waiting = new TaskFlag { Kind = FlagKind.WaitingOn, Reason = "Sam", RevisitDate = Today };
+        var blocker = new TaskFlag { Kind = FlagKind.Blocker, Reason = "no key", RevisitDate = Today, RevisitTime = new TimeOnly(8, 0) };
+        var later = new TaskFlag { Kind = FlagKind.Question, RevisitDate = Today.AddDays(1) };
+        var t = new TodoItem { Title = "x", DueDate = Today.AddDays(1), Flags = [waiting, blocker, later] };
         ReminderPass pass = ReminderPlanner.Due([t], Now, NowUtc, OneDay, NineAm);
-        Assert.Equal([ReminderKind.Due, ReminderKind.FollowUp], pass.Show.Select(r => r.Kind));
-        Assert.Contains((t.Id, ReminderPlanner.FollowUpKey(new DateTime(2026, 12, 9, 9, 0, 0))), pass.Record);
+        Assert.Equal([ReminderKind.Due, ReminderKind.Revisit, ReminderKind.Revisit], pass.Show.Select(r => r.Kind));
+        Assert.Equal([waiting, blocker], pass.Show.Where(r => r.Kind == ReminderKind.Revisit).Select(r => r.Flag));
+        Assert.Contains((t.Id, ReminderPlanner.RevisitKey(waiting, new DateTime(2026, 12, 9, 9, 0, 0))), pass.Record);
 
         foreach ((_, string key) in pass.Record) t.FiredReminders.Add(key);
         Assert.True(ReminderPlanner.Due([t], Now, NowUtc, OneDay, NineAm).IsEmpty);
+        Assert.Equal(new DateTime(2026, 12, 10, 9, 0, 0), ReminderPlanner.NextDeadline([t], Now, [], NineAm)); // the question
 
-        // A nudge moves the follow-up, which re-arms it.
-        t.Waiting.FollowUpDate = Today.AddDays(2);
+        // "Revisit later" moves a revisit, which re-arms it.
+        waiting.RevisitDate = Today.AddDays(2);
+        later.RevisitDate = null;
         Assert.Equal(new DateTime(2026, 12, 11, 9, 0, 0), ReminderPlanner.NextDeadline([t], Now, [], NineAm));
     }
 
     [Fact]
-    public void The_digest_counts_follow_ups_that_have_arrived()
+    public void The_digest_lists_flags_due_a_revisit()
     {
-        var due = new TodoItem { Title = "chase invoice", Waiting = new WaitingInfo { On = "Acme", FollowUpDate = Today } };
-        var later = new TodoItem { Title = "chase quote", Waiting = new WaitingInfo { On = "Bob", FollowUpDate = Today.AddDays(3) } };
-        Digest digest = Digest.Build([due, later], Now, OneDay, NineAm);
-        Assert.Equal("1 to follow up", digest.Headline);
-        Assert.Equal(["Follow up: chase invoice (Acme)"], digest.Lines(Now, System.Globalization.CultureInfo.InvariantCulture));
+        var due = new TodoItem { Title = "chase invoice", Flags = [new TaskFlag { Kind = FlagKind.WaitingOn, Reason = "Acme", RevisitDate = Today }] };
+        var later = new TodoItem { Title = "chase quote", Flags = [new TaskFlag { Kind = FlagKind.WaitingOn, Reason = "Bob", RevisitDate = Today.AddDays(3) }] };
+        var blocked = new TodoItem { Title = "ship it", Flags = [new TaskFlag { Kind = FlagKind.Blocker, Reason = "no key", RevisitDate = Today.AddDays(-1) }] };
+        Digest digest = Digest.Build([due, later, blocked], Now, OneDay, NineAm);
+        Assert.Equal("2 to revisit", digest.Headline);
+        Assert.Equal(["Revisit: chase invoice (Waiting on Acme)", "Revisit: ship it (Blocker: no key)"],
+            digest.Lines(Now, System.Globalization.CultureInfo.InvariantCulture));
     }
+
+    [Theory]
+    [InlineData(FlagKind.WaitingOn, "Sam", "Waiting on Sam")]
+    [InlineData(FlagKind.Blocker, "no API key", "Blocker: no API key")]
+    [InlineData(FlagKind.Question, "  ", "Question")]
+    [InlineData(FlagKind.Other, "check legal", "Flag: check legal")]
+    public void Flags_describe_themselves(FlagKind kind, string reason, string text) =>
+        Assert.Equal(text, FlagText.Describe(new TaskFlag { Kind = kind, Reason = reason }));
+
+    // ── The editor's reminder chip ────────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void The_next_reminder_is_the_soonest_still_to_come()
+    {
+        // Due tomorrow 15:00; reminders 1 day and 1 hour before: 1 day before is today 15:00.
+        var t = new TodoItem { Title = "x", DueDate = Today.AddDays(1), DueTime = new TimeOnly(15, 0), ReminderMinutes = [1440, 60] };
+        Assert.Equal(new DateTime(2026, 12, 9, 15, 0, 0), ReminderPlanner.NextFor(t, Now, OneDay, NineAm));
+        t.FiredReminders.Add(ReminderPlanner.Key(new DateTime(2026, 12, 10, 15, 0, 0), 1440));
+        Assert.Equal(new DateTime(2026, 12, 10, 14, 0, 0), ReminderPlanner.NextFor(t, Now, OneDay, NineAm));
+        t.SnoozedUntilUtc = Now.AddMinutes(20).ToUniversalTime(); // a snooze sooner than that wins
+        Assert.Equal(Now.AddMinutes(20), ReminderPlanner.NextFor(t, Now, OneDay, NineAm));
+    }
+
+    [Fact]
+    public void No_next_reminder_without_a_due_date_or_with_reminders_off()
+    {
+        Assert.Null(ReminderPlanner.NextFor(new TodoItem { Title = "x" }, Now, OneDay, NineAm));
+        Assert.Null(ReminderPlanner.NextFor(new TodoItem { Title = "x", DueDate = Today.AddDays(3), ReminderMinutes = [] }, Now, OneDay, NineAm));
+        Assert.Null(ReminderPlanner.NextFor(new TodoItem { Title = "x", DueDate = Today.AddDays(-3) }, Now, OneDay, NineAm)); // all past
+    }
+
+    [Theory]
+    [InlineData(-5, "now")]
+    [InlineData(0.5, "in <1m")]
+    [InlineData(45, "in 45m")]
+    [InlineData(59.2, "in 60m")]
+    [InlineData(60, "in 1h")]
+    [InlineData(135, "in 2h 15m")]
+    [InlineData(14 * 60 + 20, "in 14h")]
+    [InlineData(3 * 1440 + 100, "in 3d")]
+    public void The_countdown_reads_short(double minutes, string text) =>
+        Assert.Equal(text, Remembar.Parsing.DueFormat.Until(TimeSpan.FromMinutes(minutes)));
 
     // ── List groups and board columns ─────────────────────────────────────────────────────────────────────
 
@@ -133,13 +220,13 @@ public sealed class TaskViewsTests : IDisposable
     [Theory]
     [InlineData("invoice", true)]
     [InlineData("INVOICE acme", true)]
-    [InlineData("sam", true)]      // who it's waiting on
+    [InlineData("sam", true)]      // a flag's reason
     [InlineData("quarterly", true)] // in the notes
     [InlineData("invoice bob", false)]
     [InlineData("", true)]
     public void Search_matches_every_word(string query, bool match)
     {
-        var t = new TodoItem { Title = "Send invoice to Acme", Notes = "the quarterly one", Waiting = new WaitingInfo { On = "Sam" } };
+        var t = new TodoItem { Title = "Send invoice to Acme", Notes = "the quarterly one", Flags = [new TaskFlag { Kind = FlagKind.WaitingOn, Reason = "Sam" }] };
         Assert.Equal(match, TaskViews.Matches(t, query));
     }
 }

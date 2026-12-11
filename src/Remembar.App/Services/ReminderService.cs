@@ -64,14 +64,13 @@ internal sealed class ReminderService : IDisposable
         _notifier?.ShowInfo(digest.Headline, body, NotificationActions.Open, DigestTag);
     }
 
-    // "Waiting on Sam since Tue 8 Dec", or just "Waiting since …" when nobody was named.
-    private static string FollowUpBody(TodoItem item)
+    // "Waiting on Sam since Tue 8 Dec", "Blocker: no API key, since yesterday".
+    private static string RevisitBody(TaskFlag flag)
     {
-        WaitingInfo? w = item.Waiting;
-        if (w is null) return "Time to follow up";
-        string when = DueFormat.Day(DateOnly.FromDateTime(w.SinceUtc.ToLocalTime()), DateOnly.FromDateTime(DateTime.Now), CultureInfo.CurrentCulture);
+        string when = DueFormat.Day(DateOnly.FromDateTime(flag.SinceUtc.ToLocalTime()), DateOnly.FromDateTime(DateTime.Now), CultureInfo.CurrentCulture);
         if (when is "Today" or "Yesterday") when = when.ToLowerInvariant();
-        return w.On.Length > 0 ? $"Waiting on {w.On} since {when}" : $"Waiting since {when}";
+        string what = FlagText.Describe(flag);
+        return flag.Kind == FlagKind.WaitingOn ? $"{what} since {when}" : $"{what}, since {when}";
     }
 
     private void Fire()
@@ -84,8 +83,8 @@ internal sealed class ReminderService : IDisposable
             DateTime now = DateTime.Now;
             ReminderPass pass = ReminderPlanner.Due(_store.All, now, DateTime.UtcNow, s.DefaultReminderMinutes, s.AllDayReminderTime);
             foreach (DueReminder due in pass.Show)
-                _notifier?.ShowReminder(due.Kind == ReminderKind.FollowUp
-                    ? new ReminderNotice(due.Item.Id, $"Follow up: {due.Item.Title}", FollowUpBody(due.Item), IsFollowUp: true)
+                _notifier?.ShowReminder(due is { Kind: ReminderKind.Revisit, Flag: { } flag }
+                    ? new ReminderNotice(due.Item.Id, $"Revisit: {due.Item.Title}", RevisitBody(flag), flag.Id)
                     : new ReminderNotice(due.Item.Id, due.Item.Title, DueFormat.ReminderBody(due.Item, now, CultureInfo.CurrentCulture)));
             if (pass.Record.Count > 0) _store.MarkFired(pass.Record);
         }

@@ -68,6 +68,23 @@ public static class DueFormat
         return $"Due {Day(date, today, culture).ToLowerFirst()}";
     }
 
+    /// <summary>
+    /// A short countdown for the editor's reminder chip: "in 45m", "in 2h 15m" (minutes only under ten hours), "in 14h",
+    /// "in 3d". Under a minute is "in <1m"; a span already past is "now".
+    /// </summary>
+    public static string Until(TimeSpan span)
+    {
+        if (span <= TimeSpan.Zero) return "now";
+        if (span < TimeSpan.FromMinutes(1)) return "in <1m";
+        if (span < TimeSpan.FromHours(1)) return $"in {(int)Math.Ceiling(span.TotalMinutes)}m";
+        if (span < TimeSpan.FromDays(1))
+        {
+            int h = (int)span.TotalHours, m = span.Minutes;
+            return m == 0 || h >= 10 ? $"in {h}h" : $"in {h}h {m}m";
+        }
+        return $"in {(int)span.TotalDays}d";
+    }
+
     /// <summary>Whether the culture writes the day before the month (d/M vs M/d), read off its short date pattern.</summary>
     public static bool DayFirst(CultureInfo culture)
     {

@@ -10,13 +10,15 @@ public enum ReminderKind
     Due,
     /// <summary>A snooze coming back round.</summary>
     Snooze,
-    /// <summary>The task is waiting on someone and it's time to follow up.</summary>
-    FollowUp,
+    /// <summary>One of the task's flags is due a revisit.</summary>
+    Revisit,
 }
 
-/// <summary>A reminder to show now: per item, at most one about its due date (or snooze) and one follow-up.</summary>
+/// <summary>A reminder to show now: per item, at most one about its due date (or snooze), and one per flag due a
+/// revisit.</summary>
 /// <param name="FireAtLocal">When it was meant to fire.</param>
-public sealed record DueReminder(TodoItem Item, DateTime FireAtLocal, ReminderKind Kind)
+/// <param name="Flag">The flag a revisit is about; null otherwise.</param>
+public sealed record DueReminder(TodoItem Item, DateTime FireAtLocal, ReminderKind Kind, TaskFlag? Flag = null)
 {
     public bool IsSnooze => Kind == ReminderKind.Snooze;
 }
@@ -46,10 +48,10 @@ public static class ReminderPlanner
     /// <summary>The key a snooze is recorded under (<see cref="TodoStore.MarkFired"/> clears the snooze for it).</summary>
     public const string SnoozeKey = "snooze";
 
-    /// <summary>The fired-reminder key for a follow-up at <paramref name="point"/>. A nudge moves the follow-up date,
-    /// which makes a new key, so the next follow-up fires in its turn.</summary>
-    public static string FollowUpKey(DateTime point) =>
-        $"followup|{point.ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture)}";
+    /// <summary>The fired-reminder key for <paramref name="flag"/>'s revisit at <paramref name="point"/>. "Revisit later"
+    /// moves the date, which makes a new key, so the next revisit fires in its turn.</summary>
+    public static string RevisitKey(TaskFlag flag, DateTime point) =>
+        $"flag|{flag.Id}|{point.ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture)}";
 
     /// <summary>The fired-reminder key for <paramref name="minutesBefore"/> against <paramref name="duePoint"/>.</summary>
     public static string Key(DateTime duePoint, int minutesBefore) =>
@@ -87,17 +89,41 @@ public static class ReminderPlanner
 
             if (chosen is not null) show.Add(chosen);
 
-            if (item.Waiting?.FollowUpPoint(allDayTime) is { } followUp && followUp <= nowLocal)
+            foreach (TaskFlag flag in item.Flags)
             {
-                string key = FollowUpKey(followUp);
-                if (!item.FiredReminders.Contains(key))
-                {
-                    record.Add((item.Id, key));
-                    show.Add(new DueReminder(item, followUp, ReminderKind.FollowUp));
-                }
+                if (flag.RevisitPoint(allDayTime) is not { } revisit || revisit > nowLocal) continue;
+                string key = RevisitKey(flag, revisit);
+                if (item.FiredReminders.Contains(key)) continue;
+                record.Add((item.Id, key));
+                show.Add(new DueReminder(item, revisit, ReminderKind.Revisit, flag));
             }
         }
         return new ReminderPass(show, record);
+    }
+
+    /// <summary>
+    /// When <paramref name="item"/>'s next reminder about its due date fires (or its snooze, if sooner): what the
+    /// editor's reminder chip counts down to. Null when none is still to come (no due date, reminders off, all fired or
+    /// past, or done). Flag revisits aren't counted; they show on their flags.
+    /// </summary>
+    public static DateTime? NextFor(TodoItem item, DateTime nowLocal, IReadOnlyList<int> defaultReminders, TimeOnly allDayTime)
+    {
+        if (item.Completed) return null;
+        DateTime? next = null;
+        if (item.SnoozedUntilUtc is { } snooze) Consider(snooze.ToLocalTime());
+        if (item.DuePoint(allDayTime) is { } point)
+        {
+            foreach (int minutes in item.ReminderMinutes ?? defaultReminders)
+            {
+                if (!item.FiredReminders.Contains(Key(point, minutes))) Consider(point.AddMinutes(-minutes));
+            }
+        }
+        return next;
+
+        void Consider(DateTime at)
+        {
+            if (at > nowLocal && (next is null || at < next)) next = at;
+        }
     }
 
     /// <summary>The local instant of the next reminder after <paramref name="nowLocal"/>, or null when nothing is pending.</summary>
@@ -109,8 +135,11 @@ public static class ReminderPlanner
         {
             if (item.Completed) continue;
             if (item.SnoozedUntilUtc is { } snooze) Consider(snooze.ToLocalTime());
-            if (item.Waiting?.FollowUpPoint(allDayTime) is { } followUp && !item.FiredReminders.Contains(FollowUpKey(followUp)))
-                Consider(followUp);
+            foreach (TaskFlag flag in item.Flags)
+            {
+                if (flag.RevisitPoint(allDayTime) is { } revisit && !item.FiredReminders.Contains(RevisitKey(flag, revisit)))
+                    Consider(revisit);
+            }
             if (item.DuePoint(allDayTime) is not { } point) continue;
             foreach (int minutes in item.ReminderMinutes ?? defaultReminders)
             {
