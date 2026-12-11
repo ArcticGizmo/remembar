@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Remembar.Settings;
 using Remembar.Strip;
 
 namespace Remembar.Tests;
@@ -8,58 +10,90 @@ public class StripLayoutTests
     private static readonly ScreenInfo Primary = new(new(0, 0, 1920, 1080), new(0, 0, 1920, 1040), 1.0, true);
     private static readonly ScreenInfo Second = new(new(1920, 0, 2560, 1440), new(1920, 0, 2560, 1400), 1.5, false);
     private static readonly ScreenInfo[] Both = [Primary, Second];
+    private const double Long = 100, Short = 34;
 
     [Fact]
     public void Default_is_the_primary_right_edge_a_third_down()
     {
-        (ScreenInfo s, int x, int y) = StripLayout.Resolve(null, Both, 34, 100);
+        (ScreenInfo s, int x, int y, int w, int h) = StripLayout.Resolve(null, Both, Long, Short);
         Assert.Equal(Primary, s);
-        Assert.Equal(1920 - 34, x);
-        Assert.Equal((int)Math.Round((1040 - 100) * 0.3), y);
+        Assert.Equal((1920 - 34, (int)Math.Round((1040 - 100) * 0.3), 34, 100), (x, y, w, h));
+    }
+
+    [Theory]
+    [InlineData(5, 500, StripEdge.Left)]
+    [InlineData(1910, 500, StripEdge.Right)]
+    [InlineData(900, 8, StripEdge.Top)]
+    [InlineData(900, 1030, StripEdge.Bottom)]
+    public void A_drop_snaps_to_the_nearest_edge(int px, int py, StripEdge edge) =>
+        Assert.Equal(edge, StripLayout.FromDrop(px, py, _ => Long, Both).Edge);
+
+    [Fact]
+    public void A_drop_near_the_bottom_of_the_left_edge_anchors_to_the_bottom()
+    {
+        StripPlacement p = StripLayout.FromDrop(pointerX: 10, pointerY: 930, _ => Long, Both);
+        Assert.Equal(StripEdge.Left, p.Edge);
+        Assert.Equal(StripAnchor.End, p.Anchor);
+        Assert.Equal(60, p.OffsetDip); // centred on 930 → top 880, bottom 980, 60 above the 1040 working-area bottom
+
+        (_, int x, int y, int w, int h) = StripLayout.Resolve(p, Both, Long, Short);
+        Assert.Equal((0, 880, 34, 100), (x, y, w, h));
     }
 
     [Fact]
-    public void A_drop_snaps_to_the_nearer_edge_and_anchor()
+    public void On_the_top_and_bottom_edges_the_strip_lies_flat()
     {
-        StripPlacement p = StripLayout.FromDrop(pointerX: 300, pointerY: 900, topY: 880, heightDip: 100, Both);
-        Assert.Equal(StripEdge.Left, p.Edge);
-        Assert.Equal(StripAnchor.Bottom, p.Anchor);
-        Assert.Equal(60, p.OffsetDip); // 1040 - (880 + 100)
+        StripPlacement top = StripLayout.FromDrop(pointerX: 600, pointerY: 5, _ => Long, Both);
+        (_, int x, int y, int w, int h) = StripLayout.Resolve(top, Both, Long, Short);
+        Assert.Equal((550, 0, 100, 34), (x, y, w, h));
 
-        (_, int x, int y) = StripLayout.Resolve(p, Both, 34, 100);
-        Assert.Equal(0, x);
-        Assert.Equal(880, y);
+        StripPlacement bottom = StripLayout.FromDrop(pointerX: 1800, pointerY: 1035, _ => Long, Both);
+        Assert.Equal(StripAnchor.End, bottom.Anchor);
+        (_, x, y, w, h) = StripLayout.Resolve(bottom, Both, Long, Short);
+        Assert.Equal((1750, 1040 - 34, 100, 34), (x, y, w, h)); // centred on 1800, measured from the right end
     }
 
     [Fact]
     public void A_drop_on_the_second_monitor_stores_dips_and_survives_its_scale()
     {
-        StripPlacement p = StripLayout.FromDrop(pointerX: 4400, pointerY: 300, topY: 150, heightDip: 100, Both);
+        StripPlacement p = StripLayout.FromDrop(pointerX: 4470, pointerY: 300, _ => Long, Both);
         Assert.Equal(StripEdge.Right, p.Edge);
-        Assert.Equal(StripAnchor.Top, p.Anchor);
-        Assert.Equal(100, p.OffsetDip); // 150px at 1.5×
+        Assert.Equal(StripAnchor.Start, p.Anchor);
+        Assert.Equal(150, p.OffsetDip); // 100 DIP long = 150px; centred on 300 → top at 225px = 150 DIP
         Assert.Equal(Second.Bounds, p.Monitor);
 
-        (ScreenInfo s, int x, int y) = StripLayout.Resolve(p, Both, 34, 100);
+        (ScreenInfo s, int x, int y, int w, int h) = StripLayout.Resolve(p, Both, Long, Short);
         Assert.Equal(Second, s);
-        Assert.Equal(1920 + 2560 - 51, x); // 34 DIP at 1.5× = 51px
-        Assert.Equal(150, y);
+        Assert.Equal((1920 + 2560 - 51, 225, 51, 150), (x, y, w, h)); // 34×100 DIP at 1.5×
     }
 
     [Fact]
     public void A_missing_monitor_falls_back_to_the_most_overlapping_then_the_primary()
     {
-        var gone = new StripPlacement { MonitorX = 1920, MonitorY = 0, MonitorWidth = 1920, MonitorHeight = 1080, Edge = StripEdge.Left, OffsetDip = 10 };
-        Assert.Equal(Second, StripLayout.PickScreen(gone.Monitor, Both)); // the 2560 wide one overlaps it
-        var faraway = new StripPlacement { MonitorX = -5000, MonitorY = 0, MonitorWidth = 1000, MonitorHeight = 1000 };
-        Assert.Equal(Primary, StripLayout.PickScreen(faraway.Monitor, Both));
+        Assert.Equal(Second, StripLayout.PickScreen(new ScreenRect(1920, 0, 1920, 1080), Both));
+        Assert.Equal(Primary, StripLayout.PickScreen(new ScreenRect(-5000, 0, 1000, 1000), Both));
     }
 
     [Fact]
     public void A_stored_offset_is_clamped_inside_the_working_area()
     {
-        var p = new StripPlacement { Edge = StripEdge.Right, Anchor = StripAnchor.Top, OffsetDip = 5000, MonitorWidth = 1920, MonitorHeight = 1080 };
-        (_, _, int y) = StripLayout.Resolve(p, Both, 34, 100);
+        var p = new StripPlacement { Edge = StripEdge.Right, Anchor = StripAnchor.Start, OffsetDip = 5000, MonitorWidth = 1920, MonitorHeight = 1080 };
+        (_, _, int y, _, _) = StripLayout.Resolve(p, Both, Long, Short);
         Assert.Equal(1040 - 100, y);
+    }
+
+    [Fact]
+    public void Settings_written_before_horizontal_edges_still_read()
+    {
+        string old = """{ "stripPlacement": { "edge": "Left", "anchor": "Bottom", "offsetDip": 60 } }""";
+        string path = Path.Combine(Path.GetTempPath(), "remembar-settings-" + Guid.NewGuid().ToString("n") + ".json");
+        File.WriteAllText(path, old);
+        try
+        {
+            AppSettings s = new SettingsStore(path).Load();
+            Assert.Equal(StripEdge.Left, s.StripPlacement!.Edge);
+            Assert.Equal(StripAnchor.End, s.StripPlacement.Anchor);
+        }
+        finally { File.Delete(path); }
     }
 }

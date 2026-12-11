@@ -27,7 +27,6 @@ internal sealed class StripController : IDisposable
     private readonly IAppShell _shell;
     private readonly IWindowChrome _chrome;
     private readonly IFullscreenDetector _fullscreen;
-    private readonly Action<PixelRect, StripEdge> _openPalette;
     private readonly DispatcherTimer _poll;
 
     private StripWindow? _strip;
@@ -37,15 +36,14 @@ internal sealed class StripController : IDisposable
     private bool _cardWanted;
     private ScreenInfo _screen;
     private StripEdge _edge = StripEdge.Right;
+    private PixelRect _stripRect;
     private bool _hiddenForFullscreen;
 
-    public StripController(IAppShell shell, IWindowChrome chrome, IFullscreenDetector fullscreen,
-                           Action<PixelRect, StripEdge> openPalette)
+    public StripController(IAppShell shell, IWindowChrome chrome, IFullscreenDetector fullscreen)
     {
         _shell = shell;
         _chrome = chrome;
         _fullscreen = fullscreen;
-        _openPalette = openPalette;
         _poll = new DispatcherTimer { Interval = FullscreenPoll };
         _poll.Tick += (_, _) => CheckFullscreen();
         _shell.Store.Changed += Refresh;
@@ -124,44 +122,46 @@ internal sealed class StripController : IDisposable
         IReadOnlyList<ScreenInfo> screens = ScreensNow();
         if (screens.Count == 0) return;
         StripPlacement? p = _shell.Settings.StripPlacement;
-        (ScreenInfo screen, int x, int y) = StripLayout.Resolve(p, screens, StripWindow.WidthDip, StripWindow.HeightDip);
-        _screen = screen;
         _edge = p?.Edge ?? StripEdge.Right;
+        (ScreenInfo screen, int x, int y, int w, int h) = StripLayout.Resolve(p, screens, StripWindow.LongDip(_edge), StripWindow.ShortDip);
+        _screen = screen;
         _strip.SetEdge(_edge);
         _strip.Position = new PixelPoint(x, y);
+        _stripRect = new PixelRect(x, y, w, h);
         PlaceCard();
     }
 
-    private void OnDropped(PixelPoint pointer, int topY)
+    private void OnDropped(PixelPoint pointer)
     {
         IReadOnlyList<ScreenInfo> screens = ScreensNow();
         if (screens.Count == 0) return;
-        _shell.Settings.StripPlacement = StripLayout.FromDrop(pointer.X, pointer.Y, topY, StripWindow.HeightDip, screens);
+        _shell.Settings.StripPlacement = StripLayout.FromDrop(pointer.X, pointer.Y, StripWindow.LongDip, screens);
         Place(); // snap to the edge
         _shell.SaveSettings();
         ResumeCard(); // back beside the strip, on whichever side it now sits
     }
 
-    /// <summary>The strip's rectangle on screen, in physical pixels.</summary>
-    private PixelRect StripRect()
-    {
-        if (_strip is null) return default;
-        return new PixelRect(_strip.Position,
-            new PixelSize((int)Math.Round(StripWindow.WidthDip * _screen.Scaling), (int)Math.Round(StripWindow.HeightDip * _screen.Scaling)));
-    }
-
-    // Beside the strip, on the inside of its edge, top-aligned with it, and kept within the working area.
+    // On the inside of the strip's edge: beside an upright strip (top-aligned with it), below or above a flat one
+    // (left-aligned with it), and always within the working area. The card's own 10 DIP margin holds its shadow.
     private void PlaceCard()
     {
         if (_card is not { IsVisible: true } || _strip is null) return;
-        PixelRect strip = StripRect();
+        PixelRect strip = _stripRect;
         double s = _screen.Scaling;
         int width = (int)Math.Round(DigestCard.WidthDip * s);
         int height = (int)Math.Round(_card.Bounds.Height * s);
         int gap = (int)Math.Round(2 * s);
-        int x = _edge == StripEdge.Right ? strip.X - width - gap : strip.Right + gap;
+        int margin = (int)Math.Round(10 * s);
         ScreenRect wa = _screen.WorkingArea;
-        int y = Math.Clamp(strip.Y - (int)Math.Round(10 * s), wa.Y, Math.Max(wa.Y, wa.Bottom - height));
+        (int x, int y) = _edge switch
+        {
+            StripEdge.Right => (strip.X - width - gap, strip.Y - margin),
+            StripEdge.Left => (strip.Right + gap, strip.Y - margin),
+            StripEdge.Top => (strip.X - margin, strip.Bottom + gap),
+            _ => (strip.X - margin, strip.Y - height - gap),
+        };
+        x = Math.Clamp(x, wa.X, Math.Max(wa.X, wa.Right - width));
+        y = Math.Clamp(y, wa.Y, Math.Max(wa.Y, wa.Bottom - height));
         _card.Position = new PixelPoint(x, y);
     }
 
@@ -193,13 +193,11 @@ internal sealed class StripController : IDisposable
         var s = _shell.Settings;
         string? top = TodoBuckets.Ordered(_shell.Store.All, DateTime.Now, s.DefaultReminderMinutes, s.AllDayReminderTime)
             .Select(r => r.Item.Id).FirstOrDefault();
-        _shell.OpenWindow(MainPage.Todos, top);
+        _shell.OpenWindow(MainPage.Tasks, top);
     }
 
-    private void OpenPalette()
-    {
-        if (_strip is not null) _openPalette(StripRect(), _edge);
-    }
+    // Centred on the screen, exactly as the shortcut opens it, so quick add always appears in the same place.
+    private void OpenPalette() => _shell.ShowPalette();
 
     // ── Full screen ───────────────────────────────────────────────────────────────────────────────────────
 
@@ -238,7 +236,7 @@ internal sealed class StripController : IDisposable
             Items =
             {
                 Item("Quick add", OpenPalette),
-                Item("Open Remembar", () => _shell.OpenWindow(MainPage.Todos)),
+                Item("Open Remembar", () => _shell.OpenWindow(MainPage.Tasks)),
                 Item("Show today's summary", () =>
                 {
                     var s = _shell.Settings;

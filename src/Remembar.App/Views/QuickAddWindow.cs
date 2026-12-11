@@ -74,7 +74,7 @@ internal sealed class QuickAddWindow : Window
 
         _input = new TextBox
         {
-            PlaceholderText = "Add a to-do: “call Bob tomorrow 3pm”, “renew rego on the 14th”",
+            PlaceholderText = "Add a task: “call Bob tomorrow 3pm”, “renew rego on the 14th”",
             FontSize = 17,
             Padding = new Thickness(16, 14, 16, 10),
             BorderThickness = new Thickness(0),
@@ -131,7 +131,7 @@ internal sealed class QuickAddWindow : Window
             TextTrimming = TextTrimming.CharacterEllipsis,
             Margin = new Thickness(0, 0, 12, 0),
         };
-        Button openButton = Ui.IconButton(Icons.OpenWindow, "Open Remembar", () => _shell.OpenWindow(MainPage.Todos, SelectedId()), 15);
+        Button openButton = Ui.IconButton(Icons.OpenWindow, "Open Remembar", () => _shell.OpenWindow(MainPage.Tasks, SelectedId()), 15);
         Button settingsButton = Ui.IconButton(Icons.Settings, "Settings", () => _shell.OpenWindow(MainPage.Settings), 15);
         openButton.Margin = new Thickness(8, 0, 0, 0);
         var footer = new Border
@@ -206,35 +206,12 @@ internal sealed class QuickAddWindow : Window
     public void ShowPalette()
     {
         Refresh();
-        if (!IsVisible && !_placedBySide) PlaceOnPointerScreen();
-        _placedBySide = false;
+        if (!IsVisible) PlaceOnPointerScreen();
         Show();
         Activate();
         if (TryGetPlatformHandle() is { } handle) _activator.ForceForeground(handle.Handle);
         Dispatcher.UIThread.Post(() => { _input.Focus(); _input.CaretIndex = _input.Text?.Length ?? 0; });
     }
-
-    /// <summary>Opens the palette beside the strip (clicked at <paramref name="strip"/>, docked to
-    /// <paramref name="edge"/>), on the inside of the edge and top-aligned with it, rather than centred.</summary>
-    public void ShowPaletteBeside(PixelRect strip, Remembar.Strip.StripEdge edge)
-    {
-        Screen? screen = Screens.ScreenFromPoint(strip.Center) ?? Screens.Primary;
-        if (screen is not null)
-        {
-            double s = screen.Scaling;
-            int width = (int)Math.Round(PaletteWidth * s);
-            int margin = (int)Math.Round(14 * s); // the transparent margin that holds the shadow
-            int x = edge == Remembar.Strip.StripEdge.Right ? strip.X - width + margin - (int)(6 * s) : strip.Right - margin + (int)(6 * s);
-            PixelRect area = screen.WorkingArea;
-            int estimatedHeight = (int)Math.Round(470 * s);
-            int y = Math.Clamp(strip.Y - margin, area.Y, Math.Max(area.Y, area.Bottom - estimatedHeight));
-            Position = new PixelPoint(x, y);
-        }
-        _placedBySide = true;
-        ShowPalette();
-    }
-
-    private bool _placedBySide;
 
     private void PlaceOnPointerScreen()
     {
@@ -462,7 +439,7 @@ internal sealed class QuickAddWindow : Window
             _selected = index;
             PaintSelection();
             if (e.GetCurrentPoint(row).Properties.IsRightButtonPressed) ShowRowMenu(row, item);
-            else if (e.ClickCount == 2) { _shell.OpenWindow(MainPage.Todos, item.Id); return; }
+            else if (e.ClickCount == 2) { _shell.OpenWindow(MainPage.Tasks, item.Id); return; }
             _input.Focus();
         };
         return row;
@@ -471,7 +448,7 @@ internal sealed class QuickAddWindow : Window
     private void ShowRowMenu(Control anchor, TodoItem item)
     {
         var editItem = new MenuItem { Header = "Edit…", InputGesture = new KeyGesture(Key.E, KeyModifiers.Control) };
-        editItem.Click += (_, _) => _shell.OpenWindow(MainPage.Todos, item.Id);
+        editItem.Click += (_, _) => _shell.OpenWindow(MainPage.Tasks, item.Id);
         var done = new MenuItem { Header = "Mark done" };
         done.Click += (_, _) => Complete(item.Id);
         var delete = new MenuItem { Header = "Delete" };
@@ -508,7 +485,7 @@ internal sealed class QuickAddWindow : Window
                 e.Handled = true;
                 break;
             case Key.E when ctrl:
-                _shell.OpenWindow(MainPage.Todos, SelectedId());
+                _shell.OpenWindow(MainPage.Tasks, SelectedId());
                 e.Handled = true;
                 break;
             case Key.Delete when ctrl:

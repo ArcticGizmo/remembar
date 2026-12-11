@@ -1,6 +1,6 @@
 # Remembar
 
-A Windows tray app (.NET 10 / Avalonia 12, C#) for personal to-dos and reminders: a quick-add palette
+A Windows tray app (.NET 10 / Avalonia 12, C#) for personal tasks and reminders: a quick-add palette
 (Alt+Shift+R) that reads due dates from plain English, reminder toasts, a startup digest, and (M3) a narrow
 always-on strip. Same family and foundations as perch, hypertree and sprig (siblings in `..`). The plan and
 milestones are in `docs/plan.md`; read it before starting a milestone.
@@ -15,9 +15,9 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
 - `src/Remembar.App/`: the head (exe **`remembar`**). `Program` (Velopack + single instance + `render`),
   `App.axaml.cs` (tray/hotkey/toast wiring, and the windows' `IAppShell`), `PlatformServices` (composition root),
   `Services/` (`IAppShell`, `MainWindowHost`, `ReminderService`, `StripController`), `Views/` (`QuickAddWindow` the
-  palette, `StripWindow` + `DigestCard` the strip and its start-up summary,
-  `MainWindow` with `TodosPage`/`ItemEditor`/`CompletedPage`/`SettingsPage`, `ReminderListEditor`, and `Ui`: token
-  brushes, vector `Icons`, shared control shapes), `Notifications/WindowsToastNotifier`, `Rendering/HeadlessRenderer`.
+  palette, `StripWindow` + `DigestCard` the strip and its start-up summary, `MainWindow` (title bar with tabs) with
+  `TasksView` (list ↔ full-view `ItemEditor`, using `DueField` and `ReminderListEditor`) and `SettingsPage`, and
+  `Ui`: token brushes, vector `Icons`, bucket icon/label/colour, shared control shapes), `Notifications/WindowsToastNotifier`, `Rendering/HeadlessRenderer`.
 - `tests/Remembar.Tests/`: xUnit over Core.
 - `tools/IconGen`: regenerates `Assets/icon.{png,ico}`, `tray.png` and `landing-icon.png` from `remembar.svg`
   (`tools\gen-icons.cmd`).
@@ -47,6 +47,8 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
 
 ## Conventions
 
+- **The UI says "task", never "to-do".** The Core model keeps its `Todo*` names (and `todos.json`) for stability.
+
 - **Windows talk to the app through `IAppShell`**, never `App` directly: the store, settings, `SaveSettings()`
   (persists and applies live: theme, reminder schedule), hotkey rebinding, and opening the palette or a window. The
   headless renderer supplies a fake shell; that's what keeps every window renderable offscreen.
@@ -61,6 +63,10 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
   The strip never reserves screen space; it hides while a full-screen app covers its monitor.
 - **Icons are vector paths** (`Views/Icons`, Material Design, 24-unit grid) via `Ui.Icon`, never emoji or symbol
   fonts.
+- **Don't subclass a templated control without claiming its style key.** Fluent styles controls by exact type, so
+  a `class X : ScrollViewer` gets no template (no scroll presenter: extent 0, the wheel does nothing) unless it
+  overrides `protected override Type StyleKeyOverride => typeof(ScrollViewer);`. Prefer composing (a panel that
+  *holds* a ScrollViewer). Settings once shipped unscrollable this way; `main_settings_scrolled.png` guards it.
 - **In .NET custom date formats `t` is the AM/PM letter, not the time.** Use the culture's `ShortTimePattern` (see
   `ItemEditor.Stamp`).
 

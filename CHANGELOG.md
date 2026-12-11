@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.4.0
+
+- **A new window layout.** A slim title bar holds the tabs (Tasks, with Kanban to come), **+ New task** and the
+  gear for Settings. Completed tasks now live in the Tasks list behind **Show completed**, which is off by default.
+  Ctrl+N starts a new task, and Ctrl+, opens Settings.
+- **A task opens full view.** It takes the whole window, with a back link to the list (or Esc). **New task** opens
+  a blank one that's saved when you press **Create task**.
+- **One due-date input.** Type it ("tomorrow 3pm", "next friday", "14 dec") with a live preview of what it reads,
+  or open the picker for a calendar, all day or a time, and Today / Tomorrow / Next week / No date.
+- **Reminders show what's actually set.** Every task lists its reminders as rows, your defaults included. Changing
+  them makes them that task's own, and **Reset to my defaults** puts them back.
+- **The strip goes on any edge.** Drag it to the top or bottom of the screen and it lies flat; it snaps to
+  whichever edge of the monitor it's dropped nearest. Clicking it opens quick add **centred**, the same as the
+  shortcut.
+- **Settings scrolls.** It didn't.
+- "To-dos" are now **tasks** everywhere.
+
 ## 0.3.2
 
 - **A pencil at the foot of the strip** opens the Remembar window with your most pressing to-do open in the editor.

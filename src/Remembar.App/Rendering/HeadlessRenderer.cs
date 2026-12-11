@@ -15,7 +15,7 @@ namespace Remembar.App.Rendering;
 /// <summary>
 /// <c>remembar render &lt;outDir&gt; [themeId]</c>: draws every window offscreen (Avalonia headless + Skia) to PNGs,
 /// so a UI change is checked without a display. Nothing appears on screen; no hotkey, tray or toast is touched;
-/// the state directory is redirected to a throwaway folder, so a real to-do list is never read or written; and it
+/// the state directory is redirected to a throwaway folder, so a real task list is never read or written; and it
 /// runs before the single-instance claim, so a running tray is never poked.
 /// </summary>
 internal static class HeadlessRenderer
@@ -44,20 +44,26 @@ internal static class HeadlessRenderer
         palette.PoseForRender("renew rego on the 14th", selected: -1);
         Capture(palette, outDir, "palette_typing_allday.png");
 
-        // The main window, page by page
+        // The main window: the list, the list with completed, a task open, a new task, settings
         var main = new MainWindow(shell);
-        main.Navigate(MainPage.Todos);
         main.Show();
-        Capture(main, outDir, "main_todos.png");
-        main.Navigate(MainPage.Todos, shell.Store.All.First(t => t.DueTime is not null).Id);
-        Capture(main, outDir, "main_todos_editing_timed.png");
-        TodoItem custom = shell.Store.All.First(t => t.Title.StartsWith("Renew"));
-        main.Navigate(MainPage.Todos, custom.Id);
-        Capture(main, outDir, "main_todos_editing_custom_reminders.png");
-        main.Navigate(MainPage.Completed);
-        Capture(main, outDir, "main_completed.png");
+        Capture(main, outDir, "main_tasks.png");
+        main.Tasks.PoseShowCompleted(true);
+        Capture(main, outDir, "main_tasks_show_completed.png");
+        main.Tasks.PoseShowCompleted(false);
+        main.Navigate(MainPage.Tasks, shell.Store.All.First(t => t.DueTime is not null && !t.Completed).Id);
+        Capture(main, outDir, "main_task_timed.png");
+        main.Navigate(MainPage.Tasks, shell.Store.All.First(t => t.Title.StartsWith("Renew")).Id);
+        Capture(main, outDir, "main_task_custom_reminders.png");
+        main.NewTask();
+        Capture(main, outDir, "main_task_new.png");
         main.Navigate(MainPage.Settings);
         Capture(main, outDir, "main_settings.png");
+        // A short window and a real wheel event: proves Settings scrolls (it once didn't).
+        main.Height = 420;
+        Capture(main, outDir, "main_settings_short.png");
+        main.MouseWheel(new Point(600, 250), new Vector(0, -8));
+        Capture(main, outDir, "main_settings_scrolled.png");
         main.Close();
 
         // The strip (both edges) and the start-up summary card
@@ -69,6 +75,10 @@ internal static class HeadlessRenderer
         Capture(strip, outDir, "strip_right.png");
         strip.SetEdge(Remembar.Strip.StripEdge.Left);
         Capture(strip, outDir, "strip_left.png");
+        strip.SetEdge(Remembar.Strip.StripEdge.Top);
+        Capture(strip, outDir, "strip_top.png");
+        strip.SetEdge(Remembar.Strip.StripEdge.Bottom);
+        Capture(strip, outDir, "strip_bottom.png");
         strip.SetEdge(Remembar.Strip.StripEdge.Right);
         strip.SetCounts(new BucketCounts(0, 0, 3));
         Capture(strip, outDir, "strip_nothing_pressing.png");
@@ -85,9 +95,9 @@ internal static class HeadlessRenderer
         palette.PoseForRender("", selected: -1);
         Capture(palette, outDir, "palette_empty.png");
         var empty = new MainWindow(shell);
-        empty.Navigate(MainPage.Todos);
+        empty.Navigate(MainPage.Tasks);
         empty.Show();
-        Capture(empty, outDir, "main_todos_empty.png");
+        Capture(empty, outDir, "main_tasks_empty.png");
         empty.Close();
 
         palette.AllowClose = true;

@@ -95,8 +95,7 @@ public sealed class App : Application, IAppShell
         _palette = new QuickAddWindow(this, activator, PlatformServices.CreateCursorLocator());
         _windows = new MainWindowHost(() => new MainWindow(this), PlatformServices.CreateVirtualDesktops(), activator);
 
-        _strip = new StripController(this, PlatformServices.CreateWindowChrome(), PlatformServices.CreateFullscreenDetector(),
-            (rect, edge) => _palette?.ShowPaletteBeside(rect, edge));
+        _strip = new StripController(this, PlatformServices.CreateWindowChrome(), PlatformServices.CreateFullscreenDetector());
 
         BuildTray();
         _strip.Apply();
@@ -204,7 +203,7 @@ public sealed class App : Application, IAppShell
                 break;
             case NotificationActions.Open when a.TodoId is { } openId && _store.Get(openId) is { Completed: false }:
                 // A reminder's body: open that item in the full window.
-                OpenWindow(MainPage.Todos, openId);
+                OpenWindow(MainPage.Tasks, openId);
                 break;
             default:
                 ShowPalette(); // the digest, or an item since completed
@@ -220,7 +219,7 @@ public sealed class App : Application, IAppShell
         _paletteItem = new NativeMenuItem();
         _paletteItem.Click += (_, _) => Dispatcher.UIThread.Post(ShowPalette);
         var open = new NativeMenuItem("Open Remembar");
-        open.Click += (_, _) => Dispatcher.UIThread.Post(() => OpenWindow(MainPage.Todos));
+        open.Click += (_, _) => Dispatcher.UIThread.Post(() => OpenWindow(MainPage.Tasks));
         var digest = new NativeMenuItem("Show today's summary");
         digest.Click += (_, _) => Dispatcher.UIThread.Post(() => ShowSummary(startup: false));
         _stripItem = new NativeMenuItem("Show strip") { ToggleType = MenuItemToggleType.CheckBox, IsChecked = _settings.ShowStrip };
@@ -267,7 +266,7 @@ public sealed class App : Application, IAppShell
         Digest digest = Digest.Build(_store.All, DateTime.Now, _settings.DefaultReminderMinutes, _settings.AllDayReminderTime);
         if (startup && digest.IsEmpty) return;
         if (_strip?.ShowDigest(digest) == true) return;
-        if (digest.IsEmpty) _notifier?.ShowInfo("Nothing due", "No overdue, due-today or coming-up to-dos.", tag: ReminderService.DigestTag);
+        if (digest.IsEmpty) _notifier?.ShowInfo("Nothing due", "No overdue, due-today or coming-up tasks.", tag: ReminderService.DigestTag);
         else _reminders.ShowDigest(DateTime.Now);
     }
 

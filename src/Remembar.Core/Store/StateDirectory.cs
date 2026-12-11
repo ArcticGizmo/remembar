@@ -2,7 +2,7 @@ namespace Remembar.Store;
 
 /// <summary>
 /// The one place Remembar resolves its state directory: <c>%APPDATA%\Remembar</c>, or wherever
-/// <see cref="OverrideVariable"/> points. Every persisted file (to-dos, settings, diagnostics) resolves
+/// <see cref="OverrideVariable"/> points. Every persisted file (tasks, settings, diagnostics) resolves
 /// through here, so a redirect moves all of them together (the hypertree lesson: a store that hard-codes
 /// <c>%APPDATA%</c> silently splits a redirected install's state across two folders).
 /// </summary>

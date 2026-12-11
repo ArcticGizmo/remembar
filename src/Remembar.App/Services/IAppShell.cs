@@ -5,7 +5,7 @@ using Remembar.Todos;
 namespace Remembar.App.Services;
 
 /// <summary>The pages of the main window.</summary>
-public enum MainPage { Todos, Completed, Settings }
+public enum MainPage { Tasks, Settings }
 
 /// <summary>
 /// What the windows need from the app: the shared store and settings, and the app-wide actions (apply settings,
@@ -21,7 +21,7 @@ internal interface IAppShell
 
     IStartupManager Startup { get; }
 
-    /// <summary>Where the to-do list and settings live, for Settings → About.</summary>
+    /// <summary>Where the task list and settings live, for Settings → About.</summary>
     string DataFolder { get; }
 
     /// <summary>Persists <see cref="Settings"/> and applies what changed (theme, reminder schedule, labels), then

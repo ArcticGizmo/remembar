@@ -10,46 +10,50 @@ using Remembar.Todos;
 namespace Remembar.App.Views;
 
 /// <summary>
-/// The strip: a narrow pill on a screen edge with three stacked counters, each an icon over a count: overdue (alarm
-/// clock), coming up (calendar) and later (inbox), the same icons as the bucket headings in the palette and the list.
-/// A click on the counters opens the quick-add palette beside it; the pencil at the foot opens the Remembar window with
-/// the most pressing item in the editor. A right-click opens its menu, and a drag (from anywhere on it) moves it (along its edge,
-/// onto the other edge, or onto another monitor). It never takes focus and shows on every virtual desktop (a
-/// no-activate tool window; see <see cref="Remembar.Platform.IWindowChrome"/>). <see cref="Services.StripController"/>
-/// places it.
+/// The strip: a slim bar on a screen edge with three counters, each an icon and a count: overdue (alarm clock), coming
+/// up (calendar) and later (inbox), the same icons as the bucket headings in quick add and the task list. Then a
+/// divider and a pencil, which opens the Remembar window. It stands upright on the left and right edges and lies flat
+/// on the top and bottom ones.
 /// </summary>
+/// <remarks>
+/// A click on the counters opens quick add; the pencil opens the window; a right-click opens its menu; a drag from
+/// anywhere moves it (it snaps to the nearest edge on drop). It never takes focus and shows on every virtual desktop
+/// (a no-activate tool window; see <see cref="Remembar.Platform.IWindowChrome"/>). <see cref="Services.StripController"/>
+/// places it.
+/// </remarks>
 internal sealed class StripWindow : Window
 {
-    public const double WidthDip = 34;
-    private const double RowHeight = 40;
+    /// <summary>The thickness away from the edge, either way up.</summary>
+    public const double ShortDip = 34;
+
     private const double Pad = 6;
-    private const double EditHeight = 30;
-    public const double HeightDip = Pad * 2 + RowHeight * 3 + 1 + EditHeight; // + the divider above the pencil
+    private const double CounterUpright = 40;   // a counter's length along an upright strip (icon over count)
+    private const double CounterFlat = 52;      // and along a flat one (icon beside count)
+    private const double PencilLength = 30;
     private const int DragThresholdPx = 4;
+
+    /// <summary>The strip's length along its edge.</summary>
+    public static double LongDip(StripEdge edge) =>
+        Pad * 2 + 3 * (StripPlacement.IsHorizontal(edge) ? CounterFlat : CounterUpright) + 1 + PencilLength;
 
     private static readonly TodoBucket[] Order = [TodoBucket.Overdue, TodoBucket.Upcoming, TodoBucket.Other];
 
     private readonly Border _frame;
     private readonly (Border Row, PathIcon Icon, Border Pill, TextBlock Count)[] _rows = new (Border, PathIcon, Border, TextBlock)[3];
+    private Border _edit = new();
+    private BucketCounts _counts;
+    private StripEdge _edge = (StripEdge)(-1);
 
-    private readonly Border _edit;
     private bool _pressed, _dragging, _pressedOnEdit;
     private PixelPoint _pressScreen, _pressWindow;
 
-    /// <summary>A left click that wasn't a drag.</summary>
     public event Action? Clicked;
-
-    /// <summary>A click (not a drag) on the pencil at the foot.</summary>
     public event Action? EditRequested;
-
-    /// <summary>A right click, with the control to anchor a menu to.</summary>
     public event Action<Control>? MenuRequested;
-
-    /// <summary>The pointer moved far enough that this is a drag, not a click.</summary>
     public event Action? DragStarted;
 
-    /// <summary>A drag ended: the pointer's screen position and the window's top edge.</summary>
-    public event Action<PixelPoint, int>? Dropped;
+    /// <summary>A drag ended, with the pointer's screen position.</summary>
+    public event Action<PixelPoint>? Dropped;
 
     public StripWindow()
     {
@@ -60,17 +64,61 @@ internal sealed class StripWindow : Window
         ShowInTaskbar = false;
         ShowActivated = false;
         Topmost = true;
-        Width = WidthDip;
-        Height = HeightDip;
         Background = Brushes.Transparent;
         TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
 
-        var stack = new StackPanel { Margin = new Thickness(0, Pad) };
+        _frame = new Border
+        {
+            Background = Ui.Brush(ThemeTokens.Overlay),
+            BorderBrush = Ui.Brush(ThemeTokens.Border),
+            Cursor = new Cursor(StandardCursorType.Hand),
+        };
+        Content = _frame;
+        SetEdge(StripEdge.Right);
+
+        PointerPressed += OnPressed;
+        PointerMoved += OnMoved;
+        PointerReleased += OnReleased;
+    }
+
+    /// <summary>Lays the strip out for <paramref name="edge"/>: upright or flat, with the inner corners rounded and no
+    /// border on the screen-edge side.</summary>
+    public void SetEdge(StripEdge edge)
+    {
+        if (edge == _edge) return;
+        _edge = edge;
+        bool flat = StripPlacement.IsHorizontal(edge);
+        Width = flat ? LongDip(edge) : ShortDip;
+        Height = flat ? ShortDip : LongDip(edge);
+
+        _frame.CornerRadius = edge switch
+        {
+            StripEdge.Right => new CornerRadius(10, 0, 0, 10),
+            StripEdge.Left => new CornerRadius(0, 10, 10, 0),
+            StripEdge.Top => new CornerRadius(0, 0, 10, 10),
+            _ => new CornerRadius(10, 10, 0, 0),
+        };
+        _frame.BorderThickness = edge switch
+        {
+            StripEdge.Right => new Thickness(1, 1, 0, 1),
+            StripEdge.Left => new Thickness(0, 1, 1, 1),
+            StripEdge.Top => new Thickness(1, 0, 1, 1),
+            _ => new Thickness(1, 1, 1, 0),
+        };
+        _frame.Child = Build(flat);
+        SetCounts(_counts);
+    }
+
+    private Control Build(bool flat)
+    {
+        Orientation along = flat ? Orientation.Horizontal : Orientation.Vertical;
+        var stack = new StackPanel { Orientation = along, Margin = flat ? new Thickness(Pad, 0) : new Thickness(0, Pad) };
         for (int i = 0; i < 3; i++)
         {
             (string iconPath, _, string token) = Ui.Bucket(Order[i]);
             PathIcon icon = Ui.Icon(iconPath, 13, token);
             icon.HorizontalAlignment = HorizontalAlignment.Center;
+            icon.VerticalAlignment = VerticalAlignment.Center;
             var count = new TextBlock
             {
                 FontSize = 11.5,
@@ -84,15 +132,19 @@ internal sealed class StripWindow : Window
                 Height = 17,
                 CornerRadius = new CornerRadius(8.5),
                 HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
                 Child = count,
             };
             var row = new Border
             {
-                Height = RowHeight,
-                Background = Brushes.Transparent, // so the whole row takes the tooltip, not just its ink
+                Width = flat ? CounterFlat : double.NaN,
+                Height = flat ? double.NaN : CounterUpright,
+                Background = Brushes.Transparent, // so the whole counter takes the tooltip, not just its ink
                 Child = new StackPanel
                 {
-                    Spacing = 3,
+                    Orientation = along,
+                    Spacing = flat ? 4 : 3,
+                    HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center,
                     Children = { icon, pill },
                 },
@@ -101,45 +153,34 @@ internal sealed class StripWindow : Window
             stack.Children.Add(row);
         }
 
-        stack.Children.Add(new Border { Height = 1, Margin = new Thickness(7, 0), Background = Ui.Brush(ThemeTokens.Separator) });
+        stack.Children.Add(new Border
+        {
+            Width = flat ? 1 : double.NaN,
+            Height = flat ? double.NaN : 1,
+            Margin = flat ? new Thickness(0, 7) : new Thickness(7, 0),
+            Background = Ui.Brush(ThemeTokens.Separator),
+        });
+
         _edit = new Border
         {
-            Height = EditHeight,
-            Margin = new Thickness(4, 0),
+            Width = flat ? PencilLength : double.NaN,
+            Height = flat ? double.NaN : PencilLength,
+            Margin = flat ? new Thickness(0, 4) : new Thickness(4, 0),
             CornerRadius = new CornerRadius(6),
             Background = Brushes.Transparent,
             Child = Ui.Icon(Icons.Edit, 14, ThemeTokens.TextMuted),
         };
-        ToolTip.SetTip(_edit, "Open Remembar to edit your to-dos");
-        _edit.PointerEntered += (_, _) => _edit.Background = Ui.Brush(ThemeTokens.SurfaceRaisedHover);
-        _edit.PointerExited += (_, _) => _edit.Background = Brushes.Transparent;
-        stack.Children.Add(_edit);
-
-        _frame = new Border
-        {
-            Background = Ui.Brush(ThemeTokens.Overlay),
-            BorderBrush = Ui.Brush(ThemeTokens.Border),
-            Cursor = new Cursor(StandardCursorType.Hand),
-            Child = stack,
-        };
-        Content = _frame;
-        SetEdge(StripEdge.Right);
-        SetCounts(new BucketCounts(0, 0, 0));
-
-        PointerPressed += OnPressed;
-        PointerMoved += OnMoved;
-        PointerReleased += OnReleased;
-    }
-
-    /// <summary>Rounds the inner corners and drops the border on the screen-edge side.</summary>
-    public void SetEdge(StripEdge edge)
-    {
-        _frame.CornerRadius = edge == StripEdge.Right ? new CornerRadius(10, 0, 0, 10) : new CornerRadius(0, 10, 10, 0);
-        _frame.BorderThickness = edge == StripEdge.Right ? new Thickness(1, 1, 0, 1) : new Thickness(0, 1, 1, 1);
+        ToolTip.SetTip(_edit, "Open Remembar to edit your tasks");
+        Border edit = _edit;
+        edit.PointerEntered += (_, _) => edit.Background = Ui.Brush(ThemeTokens.SurfaceRaisedHover);
+        edit.PointerExited += (_, _) => edit.Background = Brushes.Transparent;
+        stack.Children.Add(edit);
+        return stack;
     }
 
     public void SetCounts(BucketCounts c)
     {
+        _counts = c;
         int[] values = [c.Overdue, c.Upcoming, c.Other];
         for (int i = 0; i < 3; i++)
         {
@@ -148,13 +189,13 @@ internal sealed class StripWindow : Window
             int n = values[i];
             count.Text = n > 99 ? "99+" : n.ToString();
 
-            // Overdue and coming up fill their pill in their colour when there's something in them; at zero the
-            // whole row goes quiet (faint icon, faint "0") rather than shouting. Later is never alarming.
+            // Overdue and coming up fill their pill in their colour when there's something in them; at zero the whole
+            // counter goes quiet (faint icon, faint "0") rather than shouting. Later is never alarming.
             bool coloured = i < 2 && n > 0;
             pill.Background = coloured ? Ui.Brush(token) : i == 2 && n > 0 ? Ui.Brush(ThemeTokens.SurfaceSunken) : Brushes.Transparent;
             count.Foreground = coloured ? Ui.Brush(ThemeTokens.OnAccent) : Ui.Brush(n > 0 ? ThemeTokens.TextPrimary : ThemeTokens.TextFaint);
             icon.Foreground = Ui.Brush(n > 0 ? token : ThemeTokens.TextFaint);
-            ToolTip.SetTip(row, $"{n} {label.ToLowerInvariant()}\nClick to add · drag to move · right-click for more");
+            ToolTip.SetTip(row, $"{n} {label.ToLowerInvariant()}\nClick for quick add · drag to move · right-click for more");
         }
     }
 
@@ -188,7 +229,6 @@ internal sealed class StripWindow : Window
         {
             if (Math.Abs(dx) + Math.Abs(dy) < DragThresholdPx) return;
             _dragging = true;
-            ToolTip.SetIsOpen(this, false);
             DragStarted?.Invoke();
         }
         Position = new PixelPoint(_pressWindow.X + dx, _pressWindow.Y + dy);
@@ -202,7 +242,7 @@ internal sealed class StripWindow : Window
         if (_dragging)
         {
             _dragging = false;
-            Dropped?.Invoke(this.PointToScreen(e.GetPosition(this)), Position.Y);
+            Dropped?.Invoke(this.PointToScreen(e.GetPosition(this)));
         }
         else if (_pressedOnEdit) EditRequested?.Invoke();
         else Clicked?.Invoke();

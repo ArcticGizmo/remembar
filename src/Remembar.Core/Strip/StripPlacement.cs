@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Remembar.Strip;
 
 /// <summary>A rectangle in physical screen pixels.</summary>
@@ -19,19 +21,27 @@ public readonly record struct ScreenRect(int X, int Y, int Width, int Height)
 /// scale, and whether it's the primary.</summary>
 public readonly record struct ScreenInfo(ScreenRect Bounds, ScreenRect WorkingArea, double Scaling, bool IsPrimary);
 
-public enum StripEdge { Left, Right }
+/// <summary>The screen edge the strip hugs. On the left and right it stands upright; on the top and bottom it lies
+/// flat.</summary>
+public enum StripEdge { Left, Right, Top, Bottom }
 
-public enum StripAnchor { Top, Bottom }
+/// <summary>Which end of its edge the strip's offset is measured from: the top (or, on a horizontal edge, the left),
+/// or the bottom (right). The names written to settings are "Top"/"Bottom", as before horizontal edges existed.</summary>
+public enum StripAnchor
+{
+    [JsonStringEnumMemberName("Top")] Start,
+    [JsonStringEnumMemberName("Bottom")] End,
+}
 
 /// <summary>
-/// Where the strip lives, stored in settings: an edge of a monitor, and a distance from the nearer of that monitor's
-/// top or bottom (in DIPs, so it survives a DPI change). The monitor is remembered by its bounds; when that exact
-/// monitor is gone, the strip goes to the one that overlaps it most, else the primary (perch's placement rule).
+/// Where the strip lives, stored in settings: an edge of a monitor, and a distance along that edge from whichever end
+/// is nearer (in DIPs, so it survives a DPI change). The monitor is remembered by its bounds; when that exact monitor is
+/// gone, the strip goes to the one that overlaps it most, else the primary (perch's placement rule).
 /// </summary>
 public sealed class StripPlacement
 {
     public StripEdge Edge { get; set; } = StripEdge.Right;
-    public StripAnchor Anchor { get; set; } = StripAnchor.Top;
+    public StripAnchor Anchor { get; set; } = StripAnchor.Start;
     public double OffsetDip { get; set; }
     public int MonitorX { get; set; }
     public int MonitorY { get; set; }
@@ -39,61 +49,86 @@ public sealed class StripPlacement
     public int MonitorHeight { get; set; }
 
     public ScreenRect Monitor => new(MonitorX, MonitorY, MonitorWidth, MonitorHeight);
+
+    public static bool IsHorizontal(StripEdge edge) => edge is StripEdge.Top or StripEdge.Bottom;
 }
 
-/// <summary>Pure geometry for the strip: resolving a stored placement to a pixel position, and turning a drop
-/// back into a placement. No Avalonia, no Win32, so it's tested directly.</summary>
+/// <summary>
+/// Pure geometry for the strip: resolving a stored placement to a pixel rectangle, and turning a drop back into a
+/// placement. The strip has a long side (along its edge) and a short side (away from it); which of width/height each
+/// becomes depends on the edge. No Avalonia, no Win32, so it's tested directly.
+/// </summary>
 public static class StripLayout
 {
     /// <summary>The default spot when nothing is stored: the primary monitor's right edge, 30% of the way down.</summary>
-    public const double DefaultTopFraction = 0.3;
+    public const double DefaultStartFraction = 0.3;
 
-    /// <summary>
-    /// The screen and top-left pixel position for a strip of <paramref name="widthDip"/> × <paramref name="heightDip"/>
-    /// at <paramref name="placement"/> (null: the default). Always inside the chosen screen's working area.
-    /// </summary>
-    public static (ScreenInfo Screen, int X, int Y) Resolve(StripPlacement? placement, IReadOnlyList<ScreenInfo> screens,
-                                                             double widthDip, double heightDip)
+    /// <summary>The screen and pixel rectangle for a strip at <paramref name="placement"/> (null: the default), always
+    /// inside the chosen screen's working area.</summary>
+    public static (ScreenInfo Screen, int X, int Y, int Width, int Height) Resolve(
+        StripPlacement? placement, IReadOnlyList<ScreenInfo> screens, double longDip, double shortDip)
     {
-        if (screens.Count == 0) return (default, 0, 0);
+        if (screens.Count == 0) return (default, 0, 0, 0, 0);
         ScreenInfo screen = placement is null ? Primary(screens) : PickScreen(placement.Monitor, screens);
         ScreenRect wa = screen.WorkingArea;
-        int w = (int)Math.Round(widthDip * screen.Scaling);
-        int h = (int)Math.Round(heightDip * screen.Scaling);
-
         StripEdge edge = placement?.Edge ?? StripEdge.Right;
-        int x = edge == StripEdge.Left ? wa.X : wa.Right - w;
+        bool flat = StripPlacement.IsHorizontal(edge);
+        int lengthPx = (int)Math.Round(longDip * screen.Scaling);
+        int depthPx = (int)Math.Round(shortDip * screen.Scaling);
+        (int w, int h) = flat ? (lengthPx, depthPx) : (depthPx, lengthPx);
 
-        int y = placement is null
-            ? wa.Y + (int)Math.Round((wa.Height - h) * DefaultTopFraction)
-            : placement.Anchor == StripAnchor.Top
-                ? wa.Y + (int)Math.Round(placement.OffsetDip * screen.Scaling)
-                : wa.Bottom - h - (int)Math.Round(placement.OffsetDip * screen.Scaling);
-        y = Math.Clamp(y, wa.Y, Math.Max(wa.Y, wa.Bottom - h));
-        return (screen, x, y);
+        // Along the edge: from the start (top/left) or the end (bottom/right), clamped onto the working area.
+        int alongStart = flat ? wa.X : wa.Y;
+        int alongSpan = flat ? wa.Width : wa.Height;
+        int along = placement is null
+            ? alongStart + (int)Math.Round((alongSpan - lengthPx) * DefaultStartFraction)
+            : placement.Anchor == StripAnchor.Start
+                ? alongStart + (int)Math.Round(placement.OffsetDip * screen.Scaling)
+                : alongStart + alongSpan - lengthPx - (int)Math.Round(placement.OffsetDip * screen.Scaling);
+        along = Math.Clamp(along, alongStart, Math.Max(alongStart, alongStart + alongSpan - lengthPx));
+
+        return edge switch
+        {
+            StripEdge.Left => (screen, wa.X, along, w, h),
+            StripEdge.Right => (screen, wa.Right - w, along, w, h),
+            StripEdge.Top => (screen, along, wa.Y, w, h),
+            _ => (screen, along, wa.Bottom - h, w, h),
+        };
     }
 
     /// <summary>
-    /// The placement for a strip dropped with its top at <paramref name="topY"/> while the pointer is at
-    /// (<paramref name="pointerX"/>, <paramref name="pointerY"/>): the monitor under the pointer, the edge on the
-    /// pointer's side of that monitor's centre, and the distance from whichever of its top or bottom is nearer.
+    /// The placement for a strip dropped with the pointer at (<paramref name="pointerX"/>, <paramref name="pointerY"/>):
+    /// the monitor under the pointer, the edge of its working area nearest the pointer, and the strip centred on the
+    /// pointer along that edge, measured from whichever end is nearer.
     /// </summary>
-    public static StripPlacement FromDrop(int pointerX, int pointerY, int topY, double heightDip, IReadOnlyList<ScreenInfo> screens)
+    public static StripPlacement FromDrop(int pointerX, int pointerY, Func<StripEdge, double> longDip, IReadOnlyList<ScreenInfo> screens)
     {
         ScreenInfo screen = screens.FirstOrDefault(s => s.Bounds.Contains(pointerX, pointerY));
         if (screen == default) screen = Primary(screens);
         ScreenRect wa = screen.WorkingArea;
-        int h = (int)Math.Round(heightDip * screen.Scaling);
-        int y = Math.Clamp(topY, wa.Y, Math.Max(wa.Y, wa.Bottom - h));
 
-        int fromTop = y - wa.Y;
-        int fromBottom = wa.Bottom - (y + h);
-        bool top = fromTop <= fromBottom;
+        int toLeft = Math.Abs(pointerX - wa.X), toRight = Math.Abs(wa.Right - pointerX);
+        int toTop = Math.Abs(pointerY - wa.Y), toBottom = Math.Abs(wa.Bottom - pointerY);
+        int nearest = Math.Min(Math.Min(toLeft, toRight), Math.Min(toTop, toBottom));
+        StripEdge edge = nearest == toRight ? StripEdge.Right
+                       : nearest == toLeft ? StripEdge.Left
+                       : nearest == toTop ? StripEdge.Top
+                       : StripEdge.Bottom;
+
+        bool flat = StripPlacement.IsHorizontal(edge);
+        int lengthPx = (int)Math.Round(longDip(edge) * screen.Scaling);
+        int alongStart = flat ? wa.X : wa.Y;
+        int alongSpan = flat ? wa.Width : wa.Height;
+        int along = Math.Clamp((flat ? pointerX : pointerY) - lengthPx / 2, alongStart, Math.Max(alongStart, alongStart + alongSpan - lengthPx));
+
+        int fromStart = along - alongStart;
+        int fromEnd = alongStart + alongSpan - (along + lengthPx);
+        bool start = fromStart <= fromEnd;
         return new StripPlacement
         {
-            Edge = pointerX < wa.X + wa.Width / 2 ? StripEdge.Left : StripEdge.Right,
-            Anchor = top ? StripAnchor.Top : StripAnchor.Bottom,
-            OffsetDip = Math.Round((top ? fromTop : fromBottom) / screen.Scaling, 1),
+            Edge = edge,
+            Anchor = start ? StripAnchor.Start : StripAnchor.End,
+            OffsetDip = Math.Round((start ? fromStart : fromEnd) / screen.Scaling, 1),
             MonitorX = screen.Bounds.X,
             MonitorY = screen.Bounds.Y,
             MonitorWidth = screen.Bounds.Width,

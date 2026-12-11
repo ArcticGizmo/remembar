@@ -60,7 +60,7 @@ internal sealed class DigestCard : Window
             lines.Children.Add(row);
         }
         if (items.Count > MaxItems) lines.Children.Add(Ui.Muted($"+{items.Count - MaxItems} more", 11.5));
-        if (items.Count == 0) lines.Children.Add(Ui.Muted("No overdue, due-today or coming-up to-dos."));
+        if (items.Count == 0) lines.Children.Add(Ui.Muted("No overdue, due-today or coming-up tasks."));
 
         Button close = Ui.IconButton(Icons.Close, "Dismiss", () => Dismissed?.Invoke(), 13);
         close.Padding = new Thickness(4);

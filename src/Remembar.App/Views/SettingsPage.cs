@@ -20,6 +20,10 @@ internal sealed class SettingsPage : ScrollViewer
 {
     private readonly IAppShell _shell;
 
+    // Fluent styles a ScrollViewer by its exact type, so a subclass must claim that type to get the template (the
+    // scroll presenter and bars). Without this the page laid out unscrollable: extent 0, wheel ignored.
+    protected override Type StyleKeyOverride => typeof(ScrollViewer);
+
     public SettingsPage(IAppShell shell)
     {
         _shell = shell;
@@ -109,10 +113,10 @@ internal sealed class SettingsPage : ScrollViewer
                 Row("Shortcut", hotkey),
                 Ui.Muted("Opens the quick-add palette from anywhere. Click the box, then press the new keys.", 11.5),
                 Ui.Caption("Reminders"),
-                Ui.Muted("Every to-do gets these unless you give it its own.", 11.5),
+                Ui.Muted("Every task gets these unless you give it its own.", 11.5),
                 defaults,
                 Row("All-day items remind at", allDay),
-                Ui.Muted("An all-day to-do counts its reminders back from this time on its due date, so “1 day before” fires at this time the day before.", 11.5),
+                Ui.Muted("An all-day task counts its reminders back from this time on its due date, so “1 day before” fires at this time the day before.", 11.5),
                 Ui.Caption("Strip"),
                 strip,
                 Ui.Muted("Counts what's overdue, coming up and later. Click it to add, drag it to another edge or monitor, right-click for more. It shows on every virtual desktop and steps aside while a full-screen app is in front.", 11.5),

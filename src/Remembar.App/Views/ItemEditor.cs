@@ -12,172 +12,192 @@ using Remembar.Todos;
 namespace Remembar.App.Views;
 
 /// <summary>
-/// The right-hand panel of the To-dos page: everything about one item (title, notes, due date and time, its own
-/// reminders), plus Mark done and Delete. Edits save as they're made: pickers immediately, text when you leave the
-/// box or press Enter, so typing never fights a list repaint.
+/// One task, full view: a back link to the list, then the title, the due date (one <see cref="DueField"/>), the
+/// reminders in force, notes, and Done/Delete. Opened from the list, the strip's pencil, a reminder notification, or
+/// "New task" (a <b>draft</b>: nothing is saved until Create).
 /// </summary>
 /// <remarks>
-/// Built once per selected item. The page rebuilds it only when the selection changes, never on a store change,
-/// so the box you're typing in keeps its focus and caret while other windows (or a toast's Done) change the list.
+/// An existing task saves as it's edited: pickers at once, text when you leave the box or press Enter, so typing
+/// never fights a list repaint. The editor is built once per task and isn't rebuilt on store changes, so the box
+/// you're typing in keeps its focus and caret while a toast's Done or another window changes the list.
 /// </remarks>
-internal sealed class ItemEditor : ScrollViewer
+internal sealed class ItemEditor : Border
 {
     private readonly IAppShell _shell;
     private readonly TodoItem _item;
+    private readonly bool _draft;
+    private readonly Action _back;
+    private readonly TextBox _title;
 
-    public ItemEditor(IAppShell shell, TodoItem item)
+    /// <summary>Edits <paramref name="item"/>, or (null) a new task that's created when you press Create.</summary>
+    public ItemEditor(IAppShell shell, TodoItem? item, Action back)
     {
         _shell = shell;
-        _item = item;
-        HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled;
+        _draft = item is null;
+        _item = item ?? new TodoItem();
+        _back = back;
 
-        var title = new TextBox
+        _title = new TextBox
         {
-            Text = item.Title,
-            FontSize = 18,
+            Text = _item.Title,
+            FontSize = 20,
             FontWeight = FontWeight.SemiBold,
             TextWrapping = TextWrapping.Wrap,
-            PlaceholderText = "Title",
+            PlaceholderText = _draft ? "What needs doing?" : "Title",
         };
-        title.LostFocus += (_, _) => CommitTitle(title);
-        title.KeyDown += (_, e) => { if (e.Key == Key.Enter) { CommitTitle(title); e.Handled = true; } };
+        _title.LostFocus += (_, _) => { if (!_draft) CommitTitle(); };
+        _title.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter) return;
+            e.Handled = true;
+            if (_draft) Create(); else CommitTitle();
+        };
 
         var notes = new TextBox
         {
-            Text = item.Notes,
+            Text = _item.Notes,
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
-            MinHeight = 90,
+            MinHeight = 110,
             PlaceholderText = "Notes",
         };
         notes.LostFocus += (_, _) => Save(t => t.Notes = notes.Text ?? "");
+        notes.TextChanged += (_, _) => { if (_draft) _item.Notes = notes.Text ?? ""; };
+
+        var due = new DueField(_item.DueDate, _item.DueTime, shell.Settings.AllDayReminderTime,
+            (d, t) => Save(item => { item.DueDate = d; item.DueTime = t; }));
 
         var body = new StackPanel
         {
-            Margin = new Thickness(24, 20, 24, 24),
             Spacing = 4,
+            MaxWidth = 720,
+            Margin = new Thickness(28, 16, 28, 28),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             Children =
             {
-                title,
+                Header(),
+                _title,
+                Ui.Caption("Due"),
+                due,
+                Ui.Caption("Reminders"),
+                Reminders(),
+                Snooze(),
                 Ui.Caption("Notes"),
                 notes,
-                Ui.Caption("Due"),
-                BuildDue(),
-                Ui.Caption("Reminders"),
-                BuildReminders(),
-                BuildSnoozeLine(),
-                BuildActions(),
-                Ui.Muted($"Added {Stamp(item.CreatedUtc)}", 11.5),
+                Footnote(),
             },
         };
-        Content = body;
-    }
-
-    /// <summary>"Fri 11 Dec, 3:05 PM": a UTC instant in local time, with the culture's short time.</summary>
-    internal static string Stamp(DateTime utc)
-    {
-        DateTime local = utc.ToLocalTime();
-        CultureInfo c = CultureInfo.CurrentCulture;
-        string day = Remembar.Parsing.DueFormat.DayFirst(c) ? local.ToString("ddd d MMM", c) : local.ToString("ddd MMM d", c);
-        if (local.Year != DateTime.Now.Year) day += local.ToString(" yyyy", c);
-        return $"{day}, {local.ToString(c.DateTimeFormat.ShortTimePattern, c)}";
-    }
-
-    private void CommitTitle(TextBox box)
-    {
-        string text = (box.Text ?? "").Trim();
-        if (text.Length == 0) { box.Text = _item.Title; return; } // never blank a title
-        if (text != _item.Title) Save(t => t.Title = text);
-    }
-
-    private void Save(Action<TodoItem> edit) => _shell.Store.Update(_item.Id, edit);
-
-    // ── Due ───────────────────────────────────────────────────────────────────────────────────────────────
-
-    private Control BuildDue()
-    {
-        var date = new CalendarDatePicker
+        Child = new ScrollViewer
         {
-            SelectedDate = _item.DueDate?.ToDateTime(TimeOnly.MinValue),
-            Width = 180,
-            IsTodayHighlighted = true,
+            Content = body,
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
         };
-        var allDay = new CheckBox { Content = "All day", IsChecked = _item.DueTime is null, VerticalAlignment = VerticalAlignment.Center };
-        var time = new TimePicker
-        {
-            SelectedTime = (_item.DueTime ?? _shell.Settings.AllDayReminderTime).ToTimeSpan(),
-            MinuteIncrement = 5,
-            ClockIdentifier = CultureInfo.CurrentCulture.DateTimeFormat.ShortTimePattern.Contains('H') ? "24HourClock" : "12HourClock",
-        };
-        Button clear = Ui.IconButton(Icons.Close, "No due date", () => date.SelectedDate = null, 14);
+        AttachedToVisualTree += (_, _) => { if (_draft) _title.Focus(); };
+    }
 
-        void Sync()
+    // ── Header: back, and the task's actions ──────────────────────────────────────────────────────────────
+
+    private Control Header()
+    {
+        var back = new Button
         {
-            bool dated = date.SelectedDate is not null;
-            allDay.IsEnabled = dated;
-            time.IsEnabled = dated && allDay.IsChecked != true;
-            clear.IsVisible = dated;
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(4, 4, 8, 4),
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                Children =
+                {
+                    Ui.Icon(Icons.Back, 14, ThemeTokens.TextMuted),
+                    new TextBlock { Text = "Tasks", Foreground = Ui.Brush(ThemeTokens.TextMuted), VerticalAlignment = VerticalAlignment.Center },
+                },
+            },
+        };
+        ToolTip.SetTip(back, "Back to the list (Esc)");
+        back.Click += (_, _) => Leave();
+
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
+        if (_draft)
+        {
+            actions.Children.Add(Ui.TextButton("Cancel", _back));
+            actions.Children.Add(Ui.TextButton("Create task", Create, accent: true));
+        }
+        else
+        {
+            actions.Children.Add(_item.Completed
+                ? Ui.TextButton("Reopen", () => { _shell.Store.SetCompleted(_item.Id, false); _back(); })
+                : Ui.TextButton("Mark done", () => { _shell.Store.SetCompleted(_item.Id, true); _shell.ItemGone(_item.Id); _back(); }, accent: true));
+            actions.Children.Add(Ui.TextButton("Delete", () => { _shell.Store.Delete(_item.Id); _shell.ItemGone(_item.Id); _back(); }, danger: true));
         }
 
-        void Apply()
-        {
-            Sync();
-            DateOnly? d = date.SelectedDate is { } sd ? DateOnly.FromDateTime(sd) : null;
-            TimeOnly? t = d is not null && allDay.IsChecked != true && time.SelectedTime is { } ts ? TimeOnly.FromTimeSpan(ts) : null;
-            if (d == _item.DueDate && t == _item.DueTime) return;
-            Save(item => { item.DueDate = d; item.DueTime = t; });
-        }
-
-        date.SelectedDateChanged += (_, _) => Apply();
-        allDay.IsCheckedChanged += (_, _) => Apply();
-        time.SelectedTimeChanged += (_, _) => Apply();
-        Sync();
-
-        return new WrapPanel
-        {
-            Orientation = Orientation.Horizontal,
-            ItemSpacing = 10,
-            LineSpacing = 6,
-            Children = { date, clear, allDay, time },
-        };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(0, 0, 0, 12), Children = { back, actions } };
+        Grid.SetColumn(actions, 2);
+        return grid;
     }
 
-    // ── Reminders ─────────────────────────────────────────────────────────────────────────────────────────
+    /// <summary>The task being edited, or null for a draft.</summary>
+    public string? ItemId => _draft ? null : _item.Id;
 
-    private Control BuildReminders()
+    /// <summary>Esc or the back link: commit the title, then return to the list (a draft is simply dropped).</summary>
+    public void Leave()
     {
-        var useDefault = new CheckBox
-        {
-            Content = $"Use my default ({ReminderOffsets.Summary(_shell.Settings.DefaultReminderMinutes).ToLowerInvariant()})",
-            IsChecked = _item.ReminderMinutes is null,
-        };
+        if (!_draft) CommitTitle();
+        _back();
+    }
+
+    // ── Reminders: the list in force, always ──────────────────────────────────────────────────────────────
+
+    private Control Reminders()
+    {
+        var note = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         var host = new ContentControl();
-        var panel = new StackPanel { Spacing = 8, Children = { useDefault, host } };
 
-        void Show()
+        void Build()
         {
-            host.Content = useDefault.IsChecked == true
-                ? null
-                : new ReminderListEditor(_item.ReminderMinutes ?? _shell.Settings.DefaultReminderMinutes,
-                                         list => Save(t => t.ReminderMinutes = list));
+            host.Content = new ReminderListEditor(_item.ReminderMinutes ?? _shell.Settings.DefaultReminderMinutes, list =>
+            {
+                Save(t => t.ReminderMinutes = list); // any edit makes the list this task's own
+                UpdateNote();
+            });
+            UpdateNote();
         }
 
-        useDefault.IsCheckedChanged += (_, _) =>
+        void UpdateNote()
         {
-            // Unticking starts the item's own list as a copy of the defaults, to edit from there.
-            Save(t => t.ReminderMinutes = useDefault.IsChecked == true ? null : [.. _shell.Settings.DefaultReminderMinutes]);
-            Show();
-        };
-        Show();
+            note.Children.Clear();
+            if (_item.ReminderMinutes is null)
+            {
+                note.Children.Add(Ui.Muted("Your default reminders. Change them here for this task, or for every task in Settings.", 11.5));
+            }
+            else
+            {
+                note.Children.Add(Ui.Muted("Set for this task.", 11.5));
+                var reset = new Button
+                {
+                    Content = "Reset to my defaults",
+                    FontSize = 11.5,
+                    Padding = new Thickness(0),
+                    Background = Brushes.Transparent,
+                    BorderThickness = new Thickness(0),
+                    Foreground = Ui.Brush(ThemeTokens.Link),
+                    Cursor = new Cursor(StandardCursorType.Hand),
+                };
+                reset.Click += (_, _) => { Save(t => t.ReminderMinutes = null); Build(); };
+                note.Children.Add(reset);
+            }
+        }
 
+        Build();
+        var panel = new StackPanel { Spacing = 6, Children = { host, note } };
         if (_item.DueDate is null)
-            panel.Children.Add(Ui.Muted("Reminders count back from the due date, so they start once it has one.", 11.5));
-        else if (_item.DueTime is null)
-            panel.Children.Add(Ui.Muted($"For an all-day item they count back from {Remembar.Parsing.DueFormat.Time(_shell.Settings.AllDayReminderTime, CultureInfo.CurrentCulture)} on the day.", 11.5));
+            panel.Children.Add(Ui.Muted("Reminders count back from the due date, so they start once the task has one.", 11.5));
         return panel;
     }
 
-    private Control BuildSnoozeLine()
+    private Control Snooze()
     {
         if (_item.SnoozedUntilUtc is not { } until) return new Panel();
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 8, 0, 0) };
@@ -192,16 +212,48 @@ internal sealed class ItemEditor : ScrollViewer
         return row;
     }
 
-    private Control BuildActions()
+    private Control Footnote()
     {
-        var done = Ui.TextButton("Mark done", () => { _shell.Store.SetCompleted(_item.Id, true); _shell.ItemGone(_item.Id); }, accent: true);
-        var delete = Ui.TextButton("Delete", () => { _shell.Store.Delete(_item.Id); _shell.ItemGone(_item.Id); }, danger: true);
-        return new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            Margin = new Thickness(0, 20, 0, 10),
-            Children = { done, delete },
-        };
+        if (_draft) return new Panel();
+        string text = $"Added {Stamp(_item.CreatedUtc)}";
+        if (_item.CompletedUtc is { } done) text += $" · done {Stamp(done)}";
+        TextBlock line = Ui.Muted(text, 11.5);
+        line.Margin = new Thickness(0, 16, 0, 0);
+        return line;
+    }
+
+    // ── Saving ────────────────────────────────────────────────────────────────────────────────────────────
+
+    private void CommitTitle()
+    {
+        string text = (_title.Text ?? "").Trim();
+        if (text.Length == 0) { _title.Text = _item.Title; return; } // never blank a title
+        if (text != _item.Title) Save(t => t.Title = text);
+    }
+
+    // A draft collects edits on its own copy until Create; a saved task writes through the store.
+    private void Save(Action<TodoItem> edit)
+    {
+        if (_draft) edit(_item);
+        else _shell.Store.Update(_item.Id, edit);
+    }
+
+    private void Create()
+    {
+        string title = (_title.Text ?? "").Trim();
+        if (title.Length == 0) { _title.Focus(); return; }
+        TodoItem created = _shell.Store.Add(title, _item.DueDate, _item.DueTime, _item.Notes);
+        if (_item.ReminderMinutes is { } custom) _shell.Store.Update(created.Id, t => t.ReminderMinutes = custom);
+        _back();
+    }
+
+    /// <summary>"Fri 11 Dec, 3:05 PM": a UTC instant in local time, with the culture's short time.</summary>
+    internal static string Stamp(DateTime utc)
+    {
+        DateTime local = utc.ToLocalTime();
+        CultureInfo c = CultureInfo.CurrentCulture;
+        string day = Remembar.Parsing.DueFormat.DayFirst(c) ? local.ToString("ddd d MMM", c) : local.ToString("ddd MMM d", c);
+        if (local.Year != DateTime.Now.Year) day += local.ToString(" yyyy", c);
+        return $"{day}, {local.ToString(c.DateTimeFormat.ShortTimePattern, c)}";
     }
 }

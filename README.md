@@ -2,7 +2,7 @@
 
 # Remembar
 
-*remember + persistent bar.* A small Windows tray app for to-dos and reminders.
+*remember + persistent bar.* A small Windows tray app for tasks and reminders.
 
 - **Alt+Shift+R** opens the quick-add palette. Type "call Bob tomorrow 3pm" or "renew rego on the 14th" and
   the due date is read as you type.
@@ -23,4 +23,4 @@ publish.bat [version] [x64|arm64]               # build releases\Remembar-win[-a
 ```
 
 To install a local build, run `releases\Remembar-win-Setup.exe` (or the `-arm64` one on Windows on ARM).
-Installing a newer one updates in place and keeps your to-dos.
+Installing a newer one updates in place and keeps your tasks.

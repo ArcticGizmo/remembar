@@ -1,6 +1,7 @@
 # Remembar plan
 
-Remembar (remember + persistent bar) is a small Windows tray app for personal to-dos and reminders.
+Remembar (remember + persistent bar) is a small Windows tray app for personal tasks and reminders. (The UI says "task"; the code's model is
+still `TodoItem`/`TodoStore`, a name worth keeping stable now that `todos.json` exists on disk.)
 You add an item in plain English ("send invoice friday", "call Bob tomorrow 3pm"), it reminds you before
 the item falls due, and a narrow always-on strip shows how much is outstanding. It's built in the same
 family and on the same foundations as perch, hypertree and sprig: .NET 10, Avalonia 12, Velopack, x64 and ARM64.
@@ -8,7 +9,7 @@ family and on the same foundations as perch, hypertree and sprig: .NET 10, Avalo
 ## Decisions
 
 - **Remembar is its own app and its own source of truth.** It is not perch's Todo feature and doesn't share
-  its model or file. When perch integrates (M5), it reads and writes remembar's items *through remembar*
+  its model or file. When perch integrates (M6), it reads and writes remembar's items *through remembar*
   (the sprig pattern), never by opening remembar's file.
 - **Windows only.** There's no Mac head. Win32 still sits behind `Remembar.Core` interfaces, as in perch and
   hypertree, so the Core stays testable and the app code stays clean.
@@ -106,16 +107,20 @@ overridden before saving.
     or Space marks an item done; Delete removes it.
   - **Dismissal:** Esc or clicking away dismisses the palette.
   - "Open remembar" opens the full window.
-- **Full window (M2):**
-  - edit an item: title, notes, due date and time, per-item reminders (like Google Calendar)
-  - completed history
-  - settings: hotkey, default reminders, all-day reminder time, theme, run at login, strip, digest
-- **Strip (M3):** a narrow version of perch's dense strip, docked to a screen edge and only wide enough
-  for three stacked counters:
-  - **Overdue** (danger colour), **upcoming** (warning colour), **other** (muted)
-  - **Click** opens the palette, anchored beside the strip. **Right-click** opens a menu.
-  - **Drag** moves it along the edge or onto the other edge. Its placement is stored corner-relative,
-    perch's `PlacementMath` approach.
+- **The window (M2, reshaped in 0.4.0):** one per virtual desktop. An ochre-style title bar: the mark, the
+  tabs (**Tasks** now, **Kanban** next), "+ New task" and the gear for Settings.
+  - **Tasks:** an add box over the list (Overdue / Coming up / Later); "Show completed" (off by default) adds
+    the completed tasks underneath. Clicking a task opens it **full view**: title, one due-date input (type
+    it or pick it), the reminders in force as rows (editing makes them the task's own; "Reset to my
+    defaults"), notes, Mark done/Reopen and Delete. "New task" opens a blank one, created on "Create task".
+  - **Settings:** hotkey, default reminders, all-day reminder time, strip, start-up, theme, data folder.
+- **Strip (M3):** a slim bar on any screen edge, upright on the left and right, flat on the top and bottom:
+  - **Overdue** (alarm clock, danger colour), **coming up** (calendar, warning), **later** (inbox, muted),
+    then a pencil.
+  - **Click** opens quick add, centred like the shortcut. The **pencil** opens the window on the most
+    pressing task. **Right-click** opens a menu.
+  - **Drag** moves it; it snaps to the nearest edge of the monitor it's dropped on. Its placement is an edge,
+    an end and a DIP offset, plus the monitor's bounds (perch's `PlacementMath` approach).
   - It hides when a full-screen app is in front and never reserves screen space.
 - **Theming:** `ArcticGizmo.Avalonia.Palette`, with every surface painted with its tokens.
 
@@ -126,7 +131,7 @@ remembar.slnx
 src/Remembar.Core              net10.0: model, store, settings, parser, buckets, planner, digest, platform interfaces
 src/Remembar.Platform.Windows  net10.0-windows: global hotkey, run-at-login, foreground activation, full-screen detection
 src/Remembar.App               net10.0-windows10.0.19041.0, exe "remembar": tray, palette, windows, toasts, Velopack
-src/Remembar.Cli               (M4) NativeAOT "remembar.com": add / list / done / snooze / watch --json
+src/Remembar.Cli               (M5) NativeAOT "remembar.com": add / list / done / snooze / watch --json
 tests/Remembar.Tests           xUnit over Core
 ```
 
@@ -143,7 +148,9 @@ tests/Remembar.Tests           xUnit over Core
    - the editor with per-item reminders, and completed history
    - the settings page, including hotkey rebinding and default reminders
 3. **M3 Strip:** built (0.3.0, 2026-12-11). the three-counter edge strip, the digest card, full-screen hiding, and placement.
-4. **M4 CLI and distribution:**
+4. **M4 Kanban (proposed next):** a Kanban tab beside Tasks. Its shape is still to be agreed (see the open
+   questions in the conversation).
+5. **M5 CLI and distribution:**
    - **CLI:** `remembar.com` with `add` / `list` / `done` / `snooze` / `watch --json` (NDJSON: a snapshot,
      then one line per change). The CLI talks to the tray over a named pipe and the tray stays the single
      writer.
@@ -151,7 +158,7 @@ tests/Remembar.Tests           xUnit over Core
      channel and an ARM64 leg on the `win-arm64` channel (on `windows-11-arm`). Also `ci.yml`, an
      `install.ps1` one-liner with SHA256SUMS, the in-app updater (including perch's x64-to-ARM64 switch),
      the portable zip, and the per-user PATH entry.
-5. **M5 Perch integration** (a perch-side plan, mirroring `perch/docs/sprig-integration-plan.md`):
+6. **M6 Perch integration** (a perch-side plan, mirroring `perch/docs/sprig-integration-plan.md`):
    - perch runs one long-lived `remembar watch --json` child and folds its lines into a status
      (`RemembarStatusFold`, tested from NDJSON fixtures)
    - a collapsible overlay section, `OverlaySection.Remembar`, separate from perch's own Todo strip
