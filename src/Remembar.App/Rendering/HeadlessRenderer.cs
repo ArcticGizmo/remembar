@@ -60,6 +60,26 @@ internal static class HeadlessRenderer
         Capture(main, outDir, "main_settings.png");
         main.Close();
 
+        // The strip (both edges) and the start-up summary card
+        var settingsNow = shell.Settings;
+        BucketCounts counts = TodoBuckets.Count(shell.Store.All, DateTime.Now, settingsNow.DefaultReminderMinutes, settingsNow.AllDayReminderTime);
+        var strip = new StripWindow();
+        strip.SetCounts(counts);
+        strip.Show();
+        Capture(strip, outDir, "strip_right.png");
+        strip.SetEdge(Remembar.Strip.StripEdge.Left);
+        Capture(strip, outDir, "strip_left.png");
+        strip.SetEdge(Remembar.Strip.StripEdge.Right);
+        strip.SetCounts(new BucketCounts(0, 0, 3));
+        Capture(strip, outDir, "strip_nothing_pressing.png");
+        strip.Close();
+
+        var card = new DigestCard();
+        card.SetDigest(Remembar.Reminders.Digest.Build(shell.Store.All, DateTime.Now, settingsNow.DefaultReminderMinutes, settingsNow.AllDayReminderTime), DateTime.Now);
+        card.Show();
+        Capture(card, outDir, "digest_card.png");
+        card.Close();
+
         // Empty states
         shell.Store.DeleteWhere(_ => true);
         palette.PoseForRender("", selected: -1);

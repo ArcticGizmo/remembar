@@ -32,6 +32,8 @@ public sealed class App : Application, IAppShell
     private ReminderService? _reminders;
     private QuickAddWindow? _palette;
     private MainWindowHost? _windows;
+    private StripController? _strip;
+    private NativeMenuItem? _stripItem;
     private TrayIcon? _tray;
     private NativeMenuItem? _paletteItem;
     private string _appliedTheme = "";
@@ -93,11 +95,16 @@ public sealed class App : Application, IAppShell
         _palette = new QuickAddWindow(this, activator, PlatformServices.CreateCursorLocator());
         _windows = new MainWindowHost(() => new MainWindow(this), PlatformServices.CreateVirtualDesktops(), activator);
 
+        _strip = new StripController(this, PlatformServices.CreateWindowChrome(), PlatformServices.CreateFullscreenDetector(),
+            (rect, edge) => _palette?.ShowPaletteBeside(rect, edge));
+
         BuildTray();
+        _strip.Apply();
 
         _reminders = new ReminderService(_store, () => _settings, _notifier);
         _reminders.Ticked += OnTick;
-        _reminders.Start(); // the startup digest, then live reminders
+        _reminders.Start(); // records reminders missed while closed, then fires live ones
+        if (_settings.StartupDigest) ShowSummary(startup: true);
 
         RegisterHotkey(_settings.QuickAddHotkey, notifyOnFailure: true);
         Program.Instance?.OnActivated(() => Dispatcher.UIThread.Post(ShowPalette));
@@ -121,6 +128,9 @@ public sealed class App : Application, IAppShell
             _appliedTheme = _settings.Theme;
         }
         _reminders?.Reschedule(); // default reminders or the all-day time may have moved the next deadline
+        _strip?.Apply();
+        _strip?.Refresh();
+        if (_stripItem is not null) _stripItem.IsChecked = _settings.ShowStrip;
         SettingsChanged?.Invoke();
     }
 
@@ -212,7 +222,13 @@ public sealed class App : Application, IAppShell
         var open = new NativeMenuItem("Open Remembar");
         open.Click += (_, _) => Dispatcher.UIThread.Post(() => OpenWindow(MainPage.Todos));
         var digest = new NativeMenuItem("Show today's summary");
-        digest.Click += (_, _) => Dispatcher.UIThread.Post(ShowDigestOrNothingDue);
+        digest.Click += (_, _) => Dispatcher.UIThread.Post(() => ShowSummary(startup: false));
+        _stripItem = new NativeMenuItem("Show strip") { ToggleType = MenuItemToggleType.CheckBox, IsChecked = _settings.ShowStrip };
+        _stripItem.Click += (_, _) => Dispatcher.UIThread.Post(() =>
+        {
+            _settings.ShowStrip = !_settings.ShowStrip;
+            SaveSettings();
+        });
         var settings = new NativeMenuItem("Settings…");
         settings.Click += (_, _) => Dispatcher.UIThread.Post(() => OpenWindow(MainPage.Settings));
         var exit = new NativeMenuItem("Exit");
@@ -227,7 +243,7 @@ public sealed class App : Application, IAppShell
             {
                 header, new NativeMenuItemSeparator(),
                 _paletteItem, open, digest, new NativeMenuItemSeparator(),
-                settings, new NativeMenuItemSeparator(),
+                _stripItem, settings, new NativeMenuItemSeparator(),
                 exit,
             },
         };
@@ -241,10 +257,16 @@ public sealed class App : Application, IAppShell
         if (_paletteItem is not null) _paletteItem.Header = $"Quick add\t{_settings.QuickAddHotkey.Display()}";
     }
 
-    private void ShowDigestOrNothingDue()
+    /// <summary>
+    /// The summary of what's overdue, due today and coming up: a card beside the strip when it's showing, otherwise a
+    /// notification. At start-up an empty summary says nothing; asked for from a menu, it says "Nothing due".
+    /// </summary>
+    private void ShowSummary(bool startup)
     {
         if (_store is null || _reminders is null) return;
         Digest digest = Digest.Build(_store.All, DateTime.Now, _settings.DefaultReminderMinutes, _settings.AllDayReminderTime);
+        if (startup && digest.IsEmpty) return;
+        if (_strip?.ShowDigest(digest) == true) return;
         if (digest.IsEmpty) _notifier?.ShowInfo("Nothing due", "No overdue, due-today or coming-up to-dos.", tag: ReminderService.DigestTag);
         else _reminders.ShowDigest(DateTime.Now);
     }
@@ -261,6 +283,7 @@ public sealed class App : Application, IAppShell
                 : $"Remembar: {c.Overdue} overdue · {c.Upcoming} coming up · {c.Other} later";
         }
         if (_palette is { IsVisible: true }) _palette.Refresh();
+        _strip?.Refresh();
         _windows?.RefreshAll();
     }
 
@@ -269,6 +292,7 @@ public sealed class App : Application, IAppShell
         _hotkey?.Dispose();
         _reminders?.Dispose();
         _windows?.CloseAll();
+        _strip?.Dispose();
         if (_palette is not null) { _palette.AllowClose = true; _palette.Close(); }
         if (_tray is not null) _tray.IsVisible = false;
     }

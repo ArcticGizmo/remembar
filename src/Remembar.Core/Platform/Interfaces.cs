@@ -99,3 +99,22 @@ public interface IVirtualDesktops
     /// can't say (no virtual-desktop support, the shell restarting), so the caller falls back to reusing a window.</summary>
     bool IsOnCurrentDesktop(nint hwnd);
 }
+
+/// <summary>Window styles the strip and its card need, behind an interface like every other OS capability.</summary>
+public interface IWindowChrome
+{
+    /// <summary>
+    /// Makes <paramref name="hwnd"/> a tool window that never takes activation: no taskbar or Alt+Tab entry, clicking it
+    /// doesn't steal focus from what you're typing in, and (because Windows only assigns taskbar-style windows to a
+    /// virtual desktop) it shows on every virtual desktop. Perch's overlay works the same way.
+    /// </summary>
+    void MakeToolWindowNoActivate(nint hwnd);
+}
+
+/// <summary>Spots a full-screen app (a game, a video, a presentation) in front, so the strip can step aside.</summary>
+public interface IFullscreenDetector
+{
+    /// <summary>The bounds of the monitor a full-screen foreground window covers, or null when the foreground window
+    /// isn't full screen (or is the desktop, or one of ours).</summary>
+    Remembar.Strip.ScreenRect? FullscreenMonitor();
+}

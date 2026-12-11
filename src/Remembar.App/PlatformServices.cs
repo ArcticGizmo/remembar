@@ -15,6 +15,8 @@ internal static class PlatformServices
     public static IForegroundActivator CreateForegroundActivator() => new Impl.ForegroundActivator();
     public static ICursorLocator CreateCursorLocator() => new Impl.CursorLocator();
     public static IVirtualDesktops CreateVirtualDesktops() => new Impl.VirtualDesktops();
+    public static IWindowChrome CreateWindowChrome() => new Impl.WindowChrome();
+    public static IFullscreenDetector CreateFullscreenDetector() => new Impl.FullscreenDetector();
 
     // The notifier lives in the app head rather than the platform project: the toasts package needs the
     // Windows 10 SDK target, which only the head carries.

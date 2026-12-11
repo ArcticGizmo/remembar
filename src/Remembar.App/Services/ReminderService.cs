@@ -42,7 +42,7 @@ internal sealed class ReminderService : IDisposable
         _timer.Tick += (_, _) => Fire();
     }
 
-    /// <summary>Records reminders missed while closed, shows the startup digest (if enabled), and arms the timer.</summary>
+    /// <summary>Records reminders missed while closed (the app's start-up summary covers them) and arms the timer.</summary>
     public void Start()
     {
         AppSettings s = _settings();
@@ -50,12 +50,11 @@ internal sealed class ReminderService : IDisposable
         ReminderPass missed = ReminderPlanner.Due(_store.All, now, DateTime.UtcNow, s.DefaultReminderMinutes, s.AllDayReminderTime);
         _store.Changed += Reschedule;
         if (missed.Record.Count > 0) _store.MarkFired(missed.Record); // Changed → Reschedule
-
-        if (s.StartupDigest) ShowDigest(now);
         Reschedule();
     }
 
-    /// <summary>The digest as a notification. Says nothing when nothing is due.</summary>
+    /// <summary>The digest as a notification (when the strip, which shows it as a card, is off). Says nothing when
+    /// nothing is due.</summary>
     public void ShowDigest(DateTime nowLocal)
     {
         AppSettings s = _settings();

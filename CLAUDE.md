@@ -14,7 +14,8 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
   foreground activation, cursor).
 - `src/Remembar.App/`: the head (exe **`remembar`**). `Program` (Velopack + single instance + `render`),
   `App.axaml.cs` (tray/hotkey/toast wiring, and the windows' `IAppShell`), `PlatformServices` (composition root),
-  `Services/` (`IAppShell`, `MainWindowHost`, `ReminderService`), `Views/` (`QuickAddWindow` the palette,
+  `Services/` (`IAppShell`, `MainWindowHost`, `ReminderService`, `StripController`), `Views/` (`QuickAddWindow` the
+  palette, `StripWindow` + `DigestCard` the strip and its start-up summary,
   `MainWindow` with `TodosPage`/`ItemEditor`/`CompletedPage`/`SettingsPage`, `ReminderListEditor`, and `Ui`: token
   brushes, vector `Icons`, shared control shapes), `Notifications/WindowsToastNotifier`, `Rendering/HeadlessRenderer`.
 - `tests/Remembar.Tests/`: xUnit over Core.
@@ -53,6 +54,11 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
   opening it focuses the window on the current desktop, or creates one there. Never activate a window on another
   desktop (Windows would switch to it). Every instance shares the one store, so subscribe to `Store.Changed` and
   unsubscribe when the window closes.
+- **The strip and its card are no-activate tool windows** (`IWindowChrome.MakeToolWindowNoActivate`, perch's
+  overlay pattern): no taskbar or Alt+Tab entry, they never steal focus, and Windows shows them on every virtual
+  desktop. Their geometry is pure Core (`Strip/StripLayout`, tested): a stored `StripPlacement` is an edge, a
+  top/bottom anchor with a DIP offset, and the monitor's bounds (exact match, else most overlap, else primary).
+  The strip never reserves screen space; it hides while a full-screen app covers its monitor.
 - **Icons are vector paths** (`Views/Icons`, Material Design, 24-unit grid) via `Ui.Icon`, never emoji or symbol
   fonts.
 - **In .NET custom date formats `t` is the AM/PM letter, not the time.** Use the culture's `ShortTimePattern` (see

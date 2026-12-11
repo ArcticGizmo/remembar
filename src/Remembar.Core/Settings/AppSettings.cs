@@ -1,7 +1,8 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Serialization;
 using Remembar.Platform;
 using Remembar.Store;
+using Remembar.Strip;
 
 namespace Remembar.Settings;
 
@@ -18,7 +19,14 @@ public sealed class AppSettings
     /// <summary>The global chord that opens the quick-add palette.</summary>
     public HotkeyChord QuickAddHotkey { get; set; } = HotkeyChord.DefaultQuickAdd;
 
-    /// <summary>Show the startup digest notification when the tray starts.</summary>
+    /// <summary>Show the strip: the narrow always-on bar on a screen edge counting overdue / coming up / later.</summary>
+    public bool ShowStrip { get; set; } = true;
+
+    /// <summary>Where the strip was last dropped. Null: the default (primary monitor, right edge).</summary>
+    public StripPlacement? StripPlacement { get; set; }
+
+    /// <summary>Show the start-up summary when the tray starts (as a card beside the strip, or a notification
+    /// when the strip is off).</summary>
     public bool StartupDigest { get; set; } = true;
 
     /// <summary>The palette id (ArcticGizmo.Avalonia.Palette) the app paints with.</summary>

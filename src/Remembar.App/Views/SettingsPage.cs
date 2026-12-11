@@ -60,6 +60,9 @@ internal sealed class SettingsPage : ScrollViewer
             loginNote.IsVisible = want && !actual;
             if (actual != want) login.IsChecked = actual;
         };
+        var strip = new CheckBox { Content = "Show the strip on the edge of the screen", IsChecked = s.ShowStrip };
+        strip.IsCheckedChanged += (_, _) => { s.ShowStrip = strip.IsChecked == true; shell.SaveSettings(); };
+        var stripReset = Ui.TextButton("Put it back on the right", () => { s.StripPlacement = null; shell.SaveSettings(); });
         var digest = new CheckBox { Content = "Show a summary of what's due when Remembar starts", IsChecked = s.StartupDigest };
         digest.IsCheckedChanged += (_, _) => { s.StartupDigest = digest.IsChecked == true; shell.SaveSettings(); };
 
@@ -110,6 +113,10 @@ internal sealed class SettingsPage : ScrollViewer
                 defaults,
                 Row("All-day items remind at", allDay),
                 Ui.Muted("An all-day to-do counts its reminders back from this time on its due date, so “1 day before” fires at this time the day before.", 11.5),
+                Ui.Caption("Strip"),
+                strip,
+                Ui.Muted("Counts what's overdue, coming up and later. Click it to add, drag it to another edge or monitor, right-click for more. It shows on every virtual desktop and steps aside while a full-screen app is in front.", 11.5),
+                stripReset,
                 Ui.Caption("Start-up"),
                 login,
                 loginNote,

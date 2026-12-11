@@ -206,12 +206,35 @@ internal sealed class QuickAddWindow : Window
     public void ShowPalette()
     {
         Refresh();
-        if (!IsVisible) PlaceOnPointerScreen();
+        if (!IsVisible && !_placedBySide) PlaceOnPointerScreen();
+        _placedBySide = false;
         Show();
         Activate();
         if (TryGetPlatformHandle() is { } handle) _activator.ForceForeground(handle.Handle);
         Dispatcher.UIThread.Post(() => { _input.Focus(); _input.CaretIndex = _input.Text?.Length ?? 0; });
     }
+
+    /// <summary>Opens the palette beside the strip (clicked at <paramref name="strip"/>, docked to
+    /// <paramref name="edge"/>), on the inside of the edge and top-aligned with it, rather than centred.</summary>
+    public void ShowPaletteBeside(PixelRect strip, Remembar.Strip.StripEdge edge)
+    {
+        Screen? screen = Screens.ScreenFromPoint(strip.Center) ?? Screens.Primary;
+        if (screen is not null)
+        {
+            double s = screen.Scaling;
+            int width = (int)Math.Round(PaletteWidth * s);
+            int margin = (int)Math.Round(14 * s); // the transparent margin that holds the shadow
+            int x = edge == Remembar.Strip.StripEdge.Right ? strip.X - width + margin - (int)(6 * s) : strip.Right - margin + (int)(6 * s);
+            PixelRect area = screen.WorkingArea;
+            int estimatedHeight = (int)Math.Round(470 * s);
+            int y = Math.Clamp(strip.Y - margin, area.Y, Math.Max(area.Y, area.Bottom - estimatedHeight));
+            Position = new PixelPoint(x, y);
+        }
+        _placedBySide = true;
+        ShowPalette();
+    }
+
+    private bool _placedBySide;
 
     private void PlaceOnPointerScreen()
     {

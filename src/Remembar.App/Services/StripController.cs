@@ -1,0 +1,229 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Platform;
+using Avalonia.Threading;
+using Remembar.App.Views;
+using Remembar.Platform;
+using Remembar.Reminders;
+using Remembar.Strip;
+using Remembar.Todos;
+
+namespace Remembar.App.Services;
+
+/// <summary>
+/// Owns the strip and its summary card: shows or hides them with the <c>ShowStrip</c> setting, places the strip from
+/// the stored <see cref="StripPlacement"/> (and re-places it when monitors change), saves a new placement when it's
+/// dragged, keeps its counts current, and steps both aside while a full-screen app is in front of the strip's monitor.
+/// </summary>
+/// <remarks>
+/// The geometry is <see cref="StripLayout"/> (pure Core, tested). The strip never reserves screen space; it simply
+/// floats on top. Full-screen detection is a cheap poll (<see cref="FullscreenPoll"/>), the one thing here that
+/// isn't event-driven, because Windows raises no event for "the foreground window went full screen".
+/// </remarks>
+internal sealed class StripController : IDisposable
+{
+    private static readonly TimeSpan FullscreenPoll = TimeSpan.FromSeconds(1);
+
+    private readonly IAppShell _shell;
+    private readonly IWindowChrome _chrome;
+    private readonly IFullscreenDetector _fullscreen;
+    private readonly Action<PixelRect, StripEdge> _openPalette;
+    private readonly DispatcherTimer _poll;
+
+    private StripWindow? _strip;
+    private DigestCard? _card;
+    private ScreenInfo _screen;
+    private StripEdge _edge = StripEdge.Right;
+    private bool _hiddenForFullscreen;
+
+    public StripController(IAppShell shell, IWindowChrome chrome, IFullscreenDetector fullscreen,
+                           Action<PixelRect, StripEdge> openPalette)
+    {
+        _shell = shell;
+        _chrome = chrome;
+        _fullscreen = fullscreen;
+        _openPalette = openPalette;
+        _poll = new DispatcherTimer { Interval = FullscreenPoll };
+        _poll.Tick += (_, _) => CheckFullscreen();
+        _shell.Store.Changed += Refresh;
+    }
+
+    /// <summary>True while the strip is on screen (enabled and not stepped aside for a full-screen app).</summary>
+    public bool IsShowing => _strip is { IsVisible: true };
+
+    /// <summary>Shows or hides the strip to match the setting. Idempotent; called at start-up and on every settings save.</summary>
+    public void Apply()
+    {
+        if (!_shell.Settings.ShowStrip)
+        {
+            _poll.Stop();
+            _strip?.Hide();
+            HideCard();
+            return;
+        }
+
+        if (_strip is null)
+        {
+            _strip = new StripWindow();
+            _strip.Clicked += () => { HideCard(); OpenPalette(); };
+            _strip.MenuRequested += ShowMenu;
+            _strip.Dropped += OnDropped;
+            _strip.Opened += (_, _) =>
+            {
+                if (_strip.TryGetPlatformHandle() is { } h) _chrome.MakeToolWindowNoActivate(h.Handle);
+            };
+            _strip.Screens.Changed += (_, _) => Dispatcher.UIThread.Post(Place);
+        }
+        Refresh();
+        Place();
+        if (!_hiddenForFullscreen) _strip.Show();
+        _poll.Start();
+    }
+
+    /// <summary>Re-reads the counts (store changes, and the reminder tick since buckets move with the clock).</summary>
+    public void Refresh()
+    {
+        if (_strip is null) return;
+        var s = _shell.Settings;
+        _strip.SetCounts(TodoBuckets.Count(_shell.Store.All, DateTime.Now, s.DefaultReminderMinutes, s.AllDayReminderTime));
+    }
+
+    /// <summary>Shows the summary card beside the strip. Returns false when the strip isn't showing (the caller then
+    /// falls back to a notification).</summary>
+    public bool ShowDigest(Digest digest)
+    {
+        if (!IsShowing || _strip is null) return false;
+        if (_card is null)
+        {
+            _card = new DigestCard();
+            _card.OpenRequested += () => { HideCard(); OpenPalette(); };
+            _card.Dismissed += HideCard;
+        }
+        _card.SetDigest(digest, DateTime.Now);
+        _card.Show();
+        if (_card.TryGetPlatformHandle() is { } h) _chrome.MakeToolWindowNoActivate(h.Handle);
+        PlaceCard();
+        // Its height is only known once laid out (it sizes to its lines), so settle the position after layout too.
+        Dispatcher.UIThread.Post(PlaceCard, DispatcherPriority.Background);
+        return true;
+    }
+
+    // ── Placement ─────────────────────────────────────────────────────────────────────────────────────────
+
+    private IReadOnlyList<ScreenInfo> ScreensNow() =>
+        _strip?.Screens.All.Select(s => new ScreenInfo(
+            new ScreenRect(s.Bounds.X, s.Bounds.Y, s.Bounds.Width, s.Bounds.Height),
+            new ScreenRect(s.WorkingArea.X, s.WorkingArea.Y, s.WorkingArea.Width, s.WorkingArea.Height),
+            s.Scaling, s.IsPrimary)).ToList() ?? [];
+
+    private void Place()
+    {
+        if (_strip is null) return;
+        IReadOnlyList<ScreenInfo> screens = ScreensNow();
+        if (screens.Count == 0) return;
+        StripPlacement? p = _shell.Settings.StripPlacement;
+        (ScreenInfo screen, int x, int y) = StripLayout.Resolve(p, screens, StripWindow.WidthDip, StripWindow.HeightDip);
+        _screen = screen;
+        _edge = p?.Edge ?? StripEdge.Right;
+        _strip.SetEdge(_edge);
+        _strip.Position = new PixelPoint(x, y);
+        PlaceCard();
+    }
+
+    private void OnDropped(PixelPoint pointer, int topY)
+    {
+        IReadOnlyList<ScreenInfo> screens = ScreensNow();
+        if (screens.Count == 0) return;
+        _shell.Settings.StripPlacement = StripLayout.FromDrop(pointer.X, pointer.Y, topY, StripWindow.HeightDip, screens);
+        Place(); // snap to the edge
+        _shell.SaveSettings();
+    }
+
+    /// <summary>The strip's rectangle on screen, in physical pixels.</summary>
+    private PixelRect StripRect()
+    {
+        if (_strip is null) return default;
+        return new PixelRect(_strip.Position,
+            new PixelSize((int)Math.Round(StripWindow.WidthDip * _screen.Scaling), (int)Math.Round(StripWindow.HeightDip * _screen.Scaling)));
+    }
+
+    // Beside the strip, on the inside of its edge, top-aligned with it, and kept within the working area.
+    private void PlaceCard()
+    {
+        if (_card is not { IsVisible: true } || _strip is null) return;
+        PixelRect strip = StripRect();
+        double s = _screen.Scaling;
+        int width = (int)Math.Round(DigestCard.WidthDip * s);
+        int height = (int)Math.Round(_card.Bounds.Height * s);
+        int gap = (int)Math.Round(2 * s);
+        int x = _edge == StripEdge.Right ? strip.X - width - gap : strip.Right + gap;
+        ScreenRect wa = _screen.WorkingArea;
+        int y = Math.Clamp(strip.Y - (int)Math.Round(10 * s), wa.Y, Math.Max(wa.Y, wa.Bottom - height));
+        _card.Position = new PixelPoint(x, y);
+    }
+
+    private void HideCard() => _card?.Hide();
+
+    private void OpenPalette()
+    {
+        if (_strip is not null) _openPalette(StripRect(), _edge);
+    }
+
+    // ── Full screen ───────────────────────────────────────────────────────────────────────────────────────
+
+    private void CheckFullscreen()
+    {
+        if (_strip is null || !_shell.Settings.ShowStrip) return;
+        bool hide = _fullscreen.FullscreenMonitor() is { } monitor && monitor == _screen.Bounds;
+        if (hide == _hiddenForFullscreen) return;
+        _hiddenForFullscreen = hide;
+        if (hide)
+        {
+            _strip.Hide();
+            HideCard();
+        }
+        else
+        {
+            _strip.Show();
+            Place();
+        }
+    }
+
+    // ── Menu ──────────────────────────────────────────────────────────────────────────────────────────────
+
+    private void ShowMenu(Control anchor)
+    {
+        MenuItem Item(string header, Action onClick)
+        {
+            var item = new MenuItem { Header = header };
+            item.Click += (_, _) => onClick();
+            return item;
+        }
+
+        var menu = new ContextMenu
+        {
+            Items =
+            {
+                Item("Quick add", OpenPalette),
+                Item("Open Remembar", () => _shell.OpenWindow(MainPage.Todos)),
+                Item("Show today's summary", () =>
+                {
+                    var s = _shell.Settings;
+                    ShowDigest(Digest.Build(_shell.Store.All, DateTime.Now, s.DefaultReminderMinutes, s.AllDayReminderTime));
+                }),
+                new Separator(),
+                Item("Settings…", () => _shell.OpenWindow(MainPage.Settings)),
+                Item("Hide the strip", () => { _shell.Settings.ShowStrip = false; _shell.SaveSettings(); }),
+            },
+        };
+        menu.Open(anchor);
+    }
+
+    public void Dispose()
+    {
+        _poll.Stop();
+        _shell.Store.Changed -= Refresh;
+        _card?.Close();
+        _strip?.Close();
+    }
+}

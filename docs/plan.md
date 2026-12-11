@@ -142,7 +142,7 @@ tests/Remembar.Tests           xUnit over Core
    sidebar and the palette footer, and "Settings…" in the tray menu, open Settings.
    - the editor with per-item reminders, and completed history
    - the settings page, including hotkey rebinding and default reminders
-3. **M3 Strip:** the three-counter edge strip, the digest card, full-screen hiding, and placement.
+3. **M3 Strip:** built (0.3.0, 2026-12-11). the three-counter edge strip, the digest card, full-screen hiding, and placement.
 4. **M4 CLI and distribution:**
    - **CLI:** `remembar.com` with `add` / `list` / `done` / `snooze` / `watch --json` (NDJSON: a snapshot,
      then one line per change). The CLI talks to the tray over a named pipe and the tray stays the single

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0
+
+- **The strip.** A narrow bar on the edge of the screen counting what's overdue (red), coming up (amber) and the
+  rest.
+  - **Click** it to open quick add beside it. **Right-click** for Quick add, Open Remembar, today's summary,
+    Settings and Hide.
+  - **Drag** it up and down its edge, across to the other edge, or onto another monitor; it remembers where you put
+    it.
+  - It shows on every virtual desktop, never takes focus from what you're typing in, and steps aside while a
+    full-screen app (a game, a video, a presentation) covers its monitor.
+  - Turn it on or off from the tray menu or Settings, where "Put it back on the right" resets its position.
+- **The start-up summary** now appears as a card beside the strip, staying until you dismiss it (click it to open
+  quick add). With the strip off, it's still a notification.
+
 ## 0.2.0
 
 - **The Remembar window.** A sidebar for To-dos and Completed, with Settings behind the cog at its foot. You can
