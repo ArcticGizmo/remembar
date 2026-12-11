@@ -19,4 +19,8 @@ dotnet build remembar.slnx
 dotnet test tests/Remembar.Tests/Remembar.Tests.csproj
 run.bat                                         # the dev tray (pink icon, separate state)
 remembar.exe render <outDir>                    # draw the UI headless to PNGs
+publish.bat [version] [x64|arm64]               # build releases\Remembar-win[-arm64]-Setup.exe
 ```
+
+To install a local build, run `releases\Remembar-win-Setup.exe` (or the `-arm64` one on Windows on ARM).
+Installing a newer one updates in place and keeps your to-dos.

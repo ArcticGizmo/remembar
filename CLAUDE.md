@@ -31,6 +31,12 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
   the PNGs. It draws offscreen, redirects the state directory to a temp folder, and runs before the
   single-instance claim, so it never touches a running tray. Add a pose to `HeadlessRenderer` for any new
   surface or state. Don't start the tray, send keystrokes or take screenshots unless the user asks.
+- Package: `publish.bat [version] [x64|arm64]` publishes a self-contained single-file build and packs it with
+  Velopack (`vpk`, pinned in `.config/dotnet-tools.json`) into `releases\`: `Remembar-win-Setup.exe` (x64, the
+  default `win` channel) or `Remembar-win-arm64-Setup.exe` (`win-arm64` channel), the portable zips, the update
+  feed and `SHA256SUMS.txt`. Bump `<Version>` in `src/Remembar.App/Remembar.App.csproj`. Never run a Setup.exe
+  yourself (it installs and launches the app); smoke-test a publish with
+  `publish\win-x64\remembar.exe render <dir>` instead.
 - Run (for the user): `run.bat`. A Debug build keeps its state in `%APPDATA%\Remembar (Dev)`, uses its own
   single-instance names, and tints its icons pink, so it runs beside an installed copy.
 

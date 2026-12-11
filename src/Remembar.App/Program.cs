@@ -13,8 +13,12 @@ internal static class Program
     public static int Main(string[] args)
     {
         // Velopack's install/update/uninstall hooks. Must run before anything else; a no-op unless launched with
-        // the --veloapp-* hook arguments. (The per-user PATH entry for the CLI joins these callbacks in M4.)
-        VelopackApp.Build().Run();
+        // the --veloapp-* hook arguments. Uninstall takes the "start with Windows" entry back out of the Run key, so
+        // an uninstall leaves nothing that launches a missing exe at sign-in. (The CLI's PATH entry joins these
+        // callbacks in M4.)
+        VelopackApp.Build()
+            .OnBeforeUninstallFastCallback(_ => PlatformServices.CreateStartupManager().SetEnabled(false))
+            .Run();
 
         // `remembar render <outDir> [themeId]`: the headless UI check. Before the single-instance claim, so it
         // never signals (and so never pops up) a running tray.
