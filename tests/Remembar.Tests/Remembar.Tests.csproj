@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <!-- Plain net10.0: exercises only Remembar.Core (no Win32, no Avalonia), against fixed clocks. -->
+    <!-- Plain net10.0: exercises Remembar.Core and the CLI (no Avalonia), against fixed clocks. -->
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -24,5 +24,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Remembar.Core\Remembar.Core.csproj" />
+    <!-- The CLI's commands run against a real control server in ControlPipeTests. -->
+    <ProjectReference Include="..\..\src\Remembar.Cli\Remembar.Cli.csproj" />
   </ItemGroup>
 </Project>

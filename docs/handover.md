@@ -1,7 +1,7 @@
 # Handover
 
 Where Remembar stands, how to work on it, and what's next. Written 2026-12-11 at the end of the first
-working session. Read `CLAUDE.md` (the rules) and `docs/plan.md` (the design and milestones) alongside it.
+working session, and updated the same day after the second (the M5 CLI). Read `CLAUDE.md` (the rules) and `docs/plan.md` (the design and milestones) alongside it.
 
 ## State
 
@@ -9,10 +9,12 @@ working session. Read `CLAUDE.md` (the rules) and `docs/plan.md` (the design and
   - **M1 core and quick add:** the parser, reminders, the start-up summary, the quick-add palette.
   - **Installable builds:** `publish.bat` packs a Velopack Setup.exe per architecture.
   - **M2 the window and settings, M3 the strip, M4 Kanban:** done tasks, the waiting flag, search.
+  - **M5, first half:** the CLI (`remembar.com`), the control pipe, the PATH entry, and `remembar.com` in
+    `publish.bat`, `release.yml` and CI's ARM64 leg. `install.ps1` and the in-app updater are still to do.
 - **The version is 0.1.0 and nothing has been released yet** (no tags). Every change so far sits under
   `## [Unreleased]` in `CHANGELOG.md`. **Only the user changes the version** (`/bump-version`); see
   "Releasing".
-- 151 xUnit tests over Core pass. Every window and strip orientation renders headless
+- 230 xUnit tests over Core and the CLI pass (`ControlPipeTests` drives the CLI against a real pipe server). Every window and strip orientation renders headless
   (`remembar.exe render <dir>`).
 - **The user's machine** may still have a locally built **0.5.0** installed (from before the version reset).
   Installing a 0.1.0 Setup over it is a downgrade, so they may need to uninstall first. Tasks and settings
@@ -100,6 +102,15 @@ working session. Read `CLAUDE.md` (the rules) and `docs/plan.md` (the design and
 
 These were built and render headless, but only the user can confirm them:
 
+- **The CLI against the real tray:** `remembar add/list/done/snooze/open/watch` from a terminal. The pipe, handler
+  and CLI are tested end to end in-process, but not against a running tray. A Debug CLI
+  (`dotnet run --project src/Remembar.Cli -- list`) talks to the Debug dev tray (`.Dev` pipe and mutex names);
+  a Release one to the installed tray. An installed 0.5.0 predates the pipe, so a Release CLI reports "isn't running".
+- **`remembar open`** bringing the window forward (the CLI hands on its foreground right first).
+- **The PATH entry** after a real install, and its removal on uninstall.
+- **NativeAOT linking:** this machine has no C++ build tools, so `publish.bat` falls back to a single-file
+  `remembar.com`. ILC compiles it with no AOT warnings; CI's ARM64 leg and `release.yml` do the real link.
+
 - **Input:** the global hotkey and rebinding it, and focus when the palette opens from a second launch.
 - **Notifications:** Done, Snooze and the follow-up buttons, and clicking a reminder to open its task.
 - **The strip:** dragging across edges and monitors, showing on every virtual desktop, hiding for full screen.
@@ -109,18 +120,12 @@ These were built and render headless, but only the user can confirm them:
 
 ## Next: M5, the CLI and distribution (see `docs/plan.md`)
 
-1. **CLI:** `src/Remembar.Cli`, a NativeAOT console exe named `remembar.com` (perch's pattern: cmd and
-   PowerShell resolve `remembar` to the `.com`).
-   - **Verbs:** `add "<text>"` (parsed like quick add), `list`, `done <id|text>`, `snooze`,
-     `watch --json`.
-   - **Talking to the tray:** a named pipe, so the tray stays the single writer.
-   - **`watch --json`:** prints a snapshot, then one NDJSON line per change. Perch's M6 integration consumes
-     it (as perch does `sprig watch --json`).
-   - **Prior art:** hypertree has a working pipe IPC (`Hypertree.Core/Ipc`, `App/Ipc/ControlServer`) and an
-     AOT CLI (`Hypertree.Cli`).
-   - **Packaging:** publish it next to `remembar.exe` in `publish.bat` and `release.yml`.
-   - **PATH:** register the install directory on the user's PATH from the Velopack hooks (hypertree's
-     `PathInstaller`).
+1. **CLI: done.** See `docs/plan.md` M5 for the contract (`watch --json` sends a whole snapshot per line,
+   and a `tray` line while the tray is away; exit codes 0–4).
+   - The pipe server lives in Core (`Ipc/ControlServer`), not the app, so tests run it without a tray. The app
+     only wires it: requests run on the UI thread via the dispatcher, and it publishes on `Store.Changed` and
+     every reminder tick.
+   - Ideas not built: `doing`/`reopen` verbs, `add --notes`. Perch's M6 may want `doing`.
 2. **`install.ps1`:** the one-liner, from perch (resolves the release, picks the architecture's Setup.exe,
    verifies `SHA256SUMS.txt`), plus `tools/test-install.ps1`.
 3. **In-app updates:**

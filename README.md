@@ -12,6 +12,9 @@
   search finds them.
 - **Waiting on someone?** Flag the task, and you're reminded to follow up when it's time.
 - **The strip**: a narrow bar on the screen edge counting overdue, upcoming and other.
+- **From a terminal:** `remembar add "call Bob tomorrow 3pm"`, `remembar list`, `remembar done call bob`,
+  `remembar snooze <task> 2h`. `--json` on any of them, and `remembar watch --json` streams the list for other tools.
+  The installer puts `remembar` on your PATH; it talks to the running tray, which stays the only writer.
 
 Windows 10/11, x64 and ARM64. See `docs/plan.md` for the design and roadmap.
 

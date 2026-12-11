@@ -9,9 +9,13 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
 
 - `src/Remembar.Core/`: plain `net10.0`, no Win32, no Avalonia. `Todos/` (model, `TodoStore`, buckets),
   `Parsing/` (`DueParser`, `DueFormat`), `Reminders/` (planner, digest, snooze), `Settings/`, `Store/`
-  (`StateDirectory`), `Platform/` (the interfaces the app resolves), `Diagnostics`.
+  (`StateDirectory`), `Platform/` (the interfaces the app resolves, and `PathEntries`), `Ipc/` (the control pipe:
+  `ControlProtocol`, `ControlServer`/`ControlClient`, `ControlHandler`, `TaskSnapshot`, `TaskTarget`), `Diagnostics`.
 - `src/Remembar.Platform.Windows/`: Win32 implementations of the Core interfaces (hotkey, run-at-login,
-  foreground activation, cursor).
+  foreground activation, cursor, the PATH entry).
+- `src/Remembar.Cli/`: **`remembar.com`**, the NativeAOT command line (`add`/`list`/`done`/`snooze`/`open`/`watch`).
+  It only talks to the tray over the control pipe; publishing renames `remembar-cli.exe` to `remembar.com`, beside
+  `remembar.exe`. A shell resolves a bare `remembar` to the `.com`, so it forwards bare `remembar` and `render` to the exe.
 - `src/Remembar.App/`: the head (exe **`remembar`**). `Program` (Velopack + single instance + `render`),
   `App.axaml.cs` (tray/hotkey/toast wiring, and the windows' `IAppShell`), `PlatformServices` (composition root),
   `Services/` (`IAppShell`, `MainWindowHost`, `ReminderService`, `StripController`), `Views/` (`QuickAddWindow` the
@@ -19,7 +23,8 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
   `TasksView` (the list), `KanbanView` (the board, hand-rolled drag) and `SettingsPage`; a task opens full view
   in `ItemEditor` (using `DueField` and `ReminderListEditor`) over whichever tab it came from; and
   `Ui`: token brushes, vector `Icons`, bucket icon/label/colour, shared control shapes), `Notifications/WindowsToastNotifier`, `Rendering/HeadlessRenderer`.
-- `tests/Remembar.Tests/`: xUnit over Core.
+- `tests/Remembar.Tests/`: xUnit over Core and the CLI (`ControlPipeTests` runs the CLI against a real
+  `ControlServer` on a pipe of its own, so the tray's side is proven without starting the tray).
 - `tools/IconGen`: regenerates `Assets/icon.{png,ico}`, `tray.png` and `landing-icon.png` from `remembar.svg`
   (`tools\gen-icons.cmd`).
 
@@ -94,7 +99,9 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
   `ItemEditor.Stamp`).
 
 - **Remembar is the single source of truth for its items.** Other tools (the CLI, perch) go through the
-  running tray, never `todos.json` directly. All state resolves through `StateDirectory`
+  running tray, never `todos.json` directly: the control pipe (`Core/Ipc`), one JSON line each way, handled on the
+  UI thread. `list --json` and `watch --json` lines are a public contract (`TaskSnapshot`, `schema` 1): add fields,
+  don't rename them. The CLI's exit codes (`ExitCode`) are a contract too. All state resolves through `StateDirectory`
   (`REMEMBAR_STATE_DIR` overrides it); writes are atomic.
 - **Due dates are wall-clock local** (`DueDate` + optional `DueTime`; no time = all day). Bookkeeping instants are
   UTC. Reminders are minutes before the *due point* (the time, or `AllDayReminderTime` for all-day items), and

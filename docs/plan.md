@@ -131,7 +131,7 @@ remembar.slnx
 src/Remembar.Core              net10.0: model, store, settings, parser, buckets, planner, digest, platform interfaces
 src/Remembar.Platform.Windows  net10.0-windows: global hotkey, run-at-login, foreground activation, full-screen detection
 src/Remembar.App               net10.0-windows10.0.19041.0, exe "remembar": tray, palette, windows, toasts, Velopack
-src/Remembar.Cli               (M5) NativeAOT "remembar.com": add / list / done / snooze / watch --json
+src/Remembar.Cli               NativeAOT "remembar.com": add / list / done / snooze / open / watch --json
 tests/Remembar.Tests           xUnit over Core
 ```
 
@@ -160,9 +160,18 @@ tests/Remembar.Tests           xUnit over Core
      The start-up summary counts follow-ups due.
    - **The Tasks list and quick add** show a Doing group first. The strip is unchanged.
 5. **M5 CLI and distribution:**
-   - **CLI:** `remembar.com` with `add` / `list` / `done` / `snooze` / `watch --json` (NDJSON: a snapshot,
-     then one line per change). The CLI talks to the tray over a named pipe and the tray stays the single
-     writer.
+   - **CLI:** built (2026-12-11). `remembar.com` with `add` / `list` / `done` / `snooze` / `open` / `watch --json`.
+     The CLI talks to the tray over a named pipe (`Core/Ipc`, per session, current user only) and the tray stays the
+     single writer: it parses `add` like quick add and resolves a task (id, id prefix, or title words) itself.
+     - **`watch --json`:** every line is a whole snapshot (`{"type":"snapshot","schema":1,"counts":…,"tasks":[…]}`),
+       sent first and then whenever anything a consumer could show changes, including a bucket moving with the clock
+       (the tray publishes on every store change and reminder tick, and skips repeats). A task list is small, so a
+       consumer replaces what it had and never diffs. While the tray is away a `{"type":"tray","running":false}` line
+       says so once, and watch keeps retrying, so perch's long-lived child survives a tray restart.
+     - **Exit codes:** 0 ok, 1 no tray, 2 no such task or several, 3 bad usage, 4 failed. With `--json` the reply
+       goes to stdout either way.
+     - **PATH:** Velopack's install/update hooks put the install dir on the per-user PATH (hypertree's
+       `PathInstaller`, raw registry value so `%VARS%` survive); uninstall takes it out.
    - **Release:** `publish.bat [version] [x64|arm64]`, then `release.yml` with an x64 leg on the `win`
      channel and an ARM64 leg on the `win-arm64` channel (on `windows-11-arm`). Also `ci.yml`, an
      `install.ps1` one-liner with SHA256SUMS, the in-app updater (including perch's x64-to-ARM64 switch),

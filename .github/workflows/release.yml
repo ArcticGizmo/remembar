@@ -58,6 +58,11 @@ jobs:
             -p:Version=${{ steps.version.outputs.VERSION }} `
             -o publish/
 
+      # remembar.com, the command line (NativeAOT; both runner images ship the C++ build tools it links with). Into the
+      # SAME dir as remembar.exe, so Velopack packs the two together; the project renames its binary on publish.
+      - name: Publish remembar.com (NativeAOT)
+        run: dotnet publish src/Remembar.Cli/Remembar.Cli.csproj -c Release -r win-${{ matrix.arch }} -p:Version=${{ steps.version.outputs.VERSION }} -o publish/
+
       - name: Pack with Velopack
         run: dotnet vpk pack --packId Remembar --packTitle "Remembar" --packVersion ${{ steps.version.outputs.VERSION }} --packDir publish/ --mainExe remembar.exe --icon src/Remembar.App/Assets/icon.ico --outputDir releases/ ${{ matrix.pack-args }}
 

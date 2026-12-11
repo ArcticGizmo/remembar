@@ -12,13 +12,9 @@ namespace Remembar.App;
 /// </remarks>
 internal sealed class SingleInstance : IDisposable
 {
-#if DEBUG
-    private const string Suffix = ".Dev";
-#else
-    private const string Suffix = "";
-#endif
-    private const string MutexName = @"Local\Remembar.SingleInstance" + Suffix;
-    private const string ActivateEventName = @"Local\Remembar.Activate" + Suffix;
+    // In Core, beside the control pipe's name: the CLI checks the mutex to tell at once whether a tray is running.
+    private const string MutexName = Ipc.ControlProtocol.TrayMutexName;
+    private const string ActivateEventName = Ipc.ControlProtocol.ActivateEventName;
 
     private readonly Mutex _mutex;
     // Set by a later launch to ask us to surface. Auto-reset, so a signal that lands before the listener

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using ArcticGizmo.Avalonia.Palette;
 using Avalonia;
@@ -7,6 +8,7 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using Remembar.App.Services;
 using Remembar.App.Views;
+using Remembar.Ipc;
 using Remembar.Platform;
 using Remembar.Reminders;
 using Remembar.Settings;
@@ -33,6 +35,7 @@ public sealed class App : Application, IAppShell
     private QuickAddWindow? _palette;
     private MainWindowHost? _windows;
     private StripController? _strip;
+    private ControlServer? _control;
     private NativeMenuItem? _stripItem;
     private TrayIcon? _tray;
     private NativeMenuItem? _paletteItem;
@@ -107,6 +110,21 @@ public sealed class App : Application, IAppShell
 
         RegisterHotkey(_settings.QuickAddHotkey, notifyOnFailure: true);
         Program.Instance?.OnActivated(() => Dispatcher.UIThread.Post(ShowPalette));
+        StartControlServer();
+    }
+
+    // The CLI's way in (remembar add / list / done / snooze / open / watch). Requests run on the UI thread, where the
+    // store lives; watchers hear about every store change and every tick (buckets move with the clock).
+    private void StartControlServer()
+    {
+        var handler = new ControlHandler(_store!, () => _settings, TimeProvider.System, () => CultureInfo.CurrentCulture, AppVersion)
+        {
+            OpenWindow = id => OpenWindow(MainPage.Tasks, id),
+            ItemGone = ItemGone,
+        };
+        _control = new ControlServer(ControlEndpoint.Default, handler, a => Dispatcher.UIThread.InvokeAsync(a).GetTask());
+        _store!.Changed += _control.Publish;
+        _control.Start();
     }
 
     // ── IAppShell ─────────────────────────────────────────────────────────────────────────────────────────
@@ -291,10 +309,12 @@ public sealed class App : Application, IAppShell
         if (_palette is { IsVisible: true }) _palette.Refresh();
         _strip?.Refresh();
         _windows?.RefreshAll();
+        _control?.Publish();
     }
 
     private void Teardown()
     {
+        _control?.Dispose();
         _hotkey?.Dispose();
         _reminders?.Dispose();
         _windows?.CloseAll();

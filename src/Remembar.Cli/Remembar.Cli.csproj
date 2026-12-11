@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    remembar.com: Remembar from the command line (add / list / done / snooze / open / watch).
+
+    A separate console exe rather than verbs on remembar.exe, which is GUI-subsystem: a shell doesn't wait for a GUI
+    process, so its output would land after the prompt, and it can't start fast enough for a tool meant to be scripted.
+    cmd and PowerShell resolve a bare `remembar` to remembar.com first (PATHEXT lists .COM before .EXE), and both files
+    live in the install dir that's on PATH (perch's devenv.com pattern). It never touches todos.json: every verb asks the
+    running tray over the control pipe (Core/Ipc), so the tray stays the single writer.
+
+    NativeAOT: one self-contained file that starts in milliseconds, with no runtime to locate. Publishing renames the
+    binary to remembar.com (a PE image runs whatever its extension); publish.bat and release.yml publish it into the same
+    dir as remembar.exe so Velopack packs the two together. The version comes from -p:Version at publish.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Remembar.Cli</RootNamespace>
+    <AssemblyName>remembar-cli</AssemblyName>
+
+    <PublishAot>true</PublishAot>
+    <!-- Dates and times are formatted by the tray, in its locale; nothing here needs ICU. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <StackTraceSupport>false</StackTraceSupport>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Remembar.Core\Remembar.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Remembar.Tests" />
+  </ItemGroup>
+
+  <!-- Publish as remembar.com (Windows only). -->
+  <Target Name="PublishAsRemembarCom" AfterTargets="Publish" Condition="Exists('$(PublishDir)$(AssemblyName).exe')">
+    <Delete Files="$(PublishDir)remembar.com" />
+    <Move SourceFiles="$(PublishDir)$(AssemblyName).exe" DestinationFiles="$(PublishDir)remembar.com" />
+    <Delete Files="$(PublishDir)$(AssemblyName).pdb;$(PublishDir)Remembar.Core.pdb" />
+  </Target>
+</Project>

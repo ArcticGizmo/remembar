@@ -13,11 +13,17 @@ internal static class Program
     public static int Main(string[] args)
     {
         // Velopack's install/update/uninstall hooks. Must run before anything else; a no-op unless launched with
-        // the --veloapp-* hook arguments. Uninstall takes the "start with Windows" entry back out of the Run key, so
-        // an uninstall leaves nothing that launches a missing exe at sign-in. (The CLI's PATH entry joins these
-        // callbacks in M4.)
+        // the --veloapp-* hook arguments. Install and update put the install dir on the user's PATH (so `remembar`
+        // reaches remembar.com in any new terminal; re-asserted on update, a no-op when it's there). Uninstall takes
+        // that back out, and the "start with Windows" entry, so nothing is left pointing at a missing exe.
         VelopackApp.Build()
-            .OnBeforeUninstallFastCallback(_ => PlatformServices.CreateStartupManager().SetEnabled(false))
+            .OnAfterInstallFastCallback(_ => PlatformServices.CreatePathInstaller().Register())
+            .OnAfterUpdateFastCallback(_ => PlatformServices.CreatePathInstaller().Register())
+            .OnBeforeUninstallFastCallback(_ =>
+            {
+                PlatformServices.CreateStartupManager().SetEnabled(false);
+                PlatformServices.CreatePathInstaller().Unregister();
+            })
             .Run();
 
         // `remembar render <outDir> [themeId]`: the headless UI check. Before the single-instance claim, so it

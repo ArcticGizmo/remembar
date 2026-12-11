@@ -62,6 +62,27 @@ if %ERRORLEVEL% neq 0 (
     exit /b %ERRORLEVEL%
 )
 
+echo Publishing remembar.com (NativeAOT) ...
+
+:: remembar.com is the command line: cmd/PowerShell resolve a bare `remembar` to it (PATHEXT puts .COM first) and wait
+:: for it, so its output lands before the prompt. The project renames its binary to remembar.com on publish, into the
+:: same dir as remembar.exe so Velopack packs the two together. NativeAOT links with the C++ build tools; without them,
+:: fall back to a self-contained single file that behaves the same, only larger and slower to start.
+dotnet publish src\Remembar.Cli\Remembar.Cli.csproj -c Release -r %RID% -p:Version=%VERSION% -o %PUBDIR%
+
+if %ERRORLEVEL% neq 0 (
+    echo.
+    echo NativeAOT publish failed - falling back to a self-contained single-file remembar.com.
+    echo Install the C++ workload from https://aka.ms/nativeaot-prerequisites for an AOT build.
+    echo.
+    dotnet publish src\Remembar.Cli\Remembar.Cli.csproj -c Release -r %RID% --self-contained true -p:PublishSingleFile=true -p:PublishAot=false -p:EnableCompressionInSingleFile=true -p:Version=%VERSION% -o %PUBDIR%
+)
+
+if %ERRORLEVEL% neq 0 (
+    echo remembar.com publish failed.
+    exit /b %ERRORLEVEL%
+)
+
 echo Packaging ...
 
 :: vpk is pinned in .config\dotnet-tools.json (to the app's Velopack library version), so a local pack uses the

@@ -3,8 +3,8 @@ name: CI
 # Builds and tests every pull request, so a red test is caught before it merges.
 #
 #   windows       - the whole solution (Release) and the .NET suite.
-#   windows-arm64 - the .NET suite on a native ARM64 runner, a win-arm64 publish of the app, and a headless render
-#                   of the published build, so the release's ARM64 leg is proven on the PR rather than first found
+#   windows-arm64 - the .NET suite on a native ARM64 runner, a win-arm64 publish of the app and of remembar.com
+#                   (NativeAOT), and a headless render of the published build, so the release's ARM64 leg is proven on the PR rather than first found
 #                   broken by a release tag.
 #
 # Pull requests only; workflow_dispatch runs it by hand. A PR touching only root *.md, docs/ or captures/ skips the
@@ -101,6 +101,18 @@ jobs:
       # The same publish release.yml runs for its ARM64 leg (minus Velopack packing).
       - name: Publish (win-arm64)
         run: dotnet publish src/Remembar.App/Remembar.App.csproj -c Release -r win-arm64 --self-contained true -p:PublishSingleFile=true -p:DebugType=embedded -o publish/
+
+      # The release's ARM64 leg publishes remembar.com with NativeAOT, which must link natively on ARM64: prove it here.
+      - name: Publish remembar.com (win-arm64, NativeAOT)
+        run: dotnet publish src/Remembar.Cli/Remembar.Cli.csproj -c Release -r win-arm64 -o publish/
+
+      - name: Smoke-run remembar.com
+        run: |
+          ./publish/remembar.com --version
+          if ($LASTEXITCODE -ne 0) { throw "remembar.com --version exited $LASTEXITCODE" }
+          # No tray runs on CI, so a list must say so, with exit code 1.
+          ./publish/remembar.com list
+          if ($LASTEXITCODE -ne 1) { throw "remembar.com list with no tray exited $LASTEXITCODE, expected 1" }
 
       # Runs the published ARM64 build headless: `render` paints every window through the ARM64 Skia/HarfBuzz natives
       # to PNGs, touching no display, tray or state. remembar.exe is GUI-subsystem, so PowerShell neither waits for it

@@ -3,6 +3,7 @@
     <Project Path="src/Remembar.Core/Remembar.Core.csproj" />
     <Project Path="src/Remembar.Platform.Windows/Remembar.Platform.Windows.csproj" />
     <Project Path="src/Remembar.App/Remembar.App.csproj" />
+    <Project Path="src/Remembar.Cli/Remembar.Cli.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Remembar.Tests/Remembar.Tests.csproj" />

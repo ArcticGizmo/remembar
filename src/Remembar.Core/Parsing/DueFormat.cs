@@ -78,6 +78,6 @@ public static class DueFormat
     }
 
     // "Today" → "today", "Tomorrow" → "tomorrow", but "Fri 19 Dec" and "Friday" keep their capital.
-    private static string ToLowerFirst(this string s) =>
+    internal static string ToLowerFirst(this string s) =>
         s is "Today" or "Tomorrow" or "Yesterday" ? s.ToLowerInvariant() : s;
 }

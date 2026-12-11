@@ -21,5 +21,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - One window per virtual desktop (it never drags you back to another)
 - Start with Windows, a rebindable shortcut, 18 themes
 - Installs on x64 and native ARM64
+- `remembar` in a terminal: add, list, done, snooze, open (your tasks never notice you didn't click)
+- `remembar watch --json` streams the list, one snapshot per change, for other tools to follow
+- The installer puts `remembar` on your PATH, and the uninstaller takes it back
 
 ---
