@@ -95,6 +95,13 @@ public static class DueFormat
     }
 
     // "Today" → "today", "Tomorrow" → "tomorrow", but "Fri 19 Dec" and "Friday" keep their capital.
-    internal static string ToLowerFirst(this string s) =>
-        s is "Today" or "Tomorrow" or "Yesterday" ? s.ToLowerInvariant() : s;
+    internal static string ToLowerFirst(this string s)
+    {
+        foreach (string word in (string[])["Today", "Tomorrow", "Yesterday"])
+        {
+            // Mid-sentence: "due tomorrow 3:00 pm". A weekday or date keeps its capital.
+            if (s == word || s.StartsWith(word + " ", StringComparison.Ordinal)) return char.ToLowerInvariant(s[0]) + s[1..];
+        }
+        return s;
+    }
 }

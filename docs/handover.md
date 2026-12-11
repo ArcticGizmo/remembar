@@ -73,7 +73,10 @@ working session, and updated the same day after the second (the M5 CLI). Read `C
     carry and the store folds into a flag on load.
   - **The task editor:** status is a dropdown (Done is marking it done), then Flag and a ⋯ menu (Delete). The
     reminders sit behind a chip beside the due date that counts down to the next alert; flag and reminder
-    editing open in an in-window modal (`ModalHost`).
+    editing open in an in-window modal (`ModalHost`). Flag lives in the ⋯ menu.
+  - **History:** the store records every change as a `TaskEvent` (shown as Activity at the foot of the editor).
+    Title and notes save on ✓/Enter (Ctrl+Enter in notes), and every way out of a task (tabs, back/forward, Esc, New
+    task, closing the window) asks first if one is unsaved. App exit closes without asking.
 - **Natural language** comes from a hand-rolled parser (`Core/Parsing/DueParser`).
   - It's pinned by a large test table, English only.
   - Numeric dates follow the Windows locale.

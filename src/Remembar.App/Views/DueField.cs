@@ -19,10 +19,13 @@ namespace Remembar.App.Views;
 /// The box shows the current due date ("Tomorrow 3:00 PM", "Fri 19 Dec · all day"). While you type, a line under it
 /// previews what it reads; Enter or leaving the box sets it, Esc puts it back. Text is only re-read when you changed it,
 /// so leaving the box untouched never moves a date (a past date shown without its year would otherwise roll forward).
+/// <para><b>Timed</b> (a flag's revisit): it always has a time, being a reminder. A date alone takes the all-day time
+/// (the start of your day), and the picker offers no "All day".</para>
 /// </remarks>
 internal sealed class DueField : StackPanel
 {
     private readonly TimeOnly _allDayTime;
+    private readonly bool _timed;
     private readonly Action<DateOnly?, TimeOnly?> _changed;
     private readonly TextBox _box;
     private readonly TextBlock _hint;
@@ -34,11 +37,12 @@ internal sealed class DueField : StackPanel
     private string _shown = "";
 
     public DueField(DateOnly? date, TimeOnly? time, TimeOnly allDayTime, Action<DateOnly?, TimeOnly?> changed,
-                    string placeholder = "No due date. Type “tomorrow 3pm”, “next friday”, “14 dec”…")
+                    string placeholder = "No due date. Type “tomorrow 3pm”, “next friday”, “14 dec”…", bool timed = false)
     {
-        _date = date;
-        _time = date is null ? null : time;
+        _timed = timed;
         _allDayTime = allDayTime;
+        _date = date;
+        _time = date is null ? null : timed ? time ?? allDayTime : time;
         _changed = changed;
         Spacing = 4;
 
@@ -126,14 +130,24 @@ internal sealed class DueField : StackPanel
 
     private void Set(DateOnly? date, TimeOnly? time)
     {
-        _date = date;
-        _time = date is null ? null : time;
-        Show();
+        SetQuietly(date, time);
         _changed(_date, _time);
     }
 
-    private static string Describe(DateOnly date, TimeOnly? time) =>
-        DueFormat.Due(date, time, DateOnly.FromDateTime(DateTime.Now), CultureInfo.CurrentCulture) + (time is null ? " · all day" : "");
+    /// <summary>Shows <paramref name="date"/> and <paramref name="time"/> without reporting it: the owner set it, so it
+    /// already knows.</summary>
+    public void SetQuietly(DateOnly? date, TimeOnly? time)
+    {
+        _date = date;
+        _time = date is null ? null : _timed ? time ?? _allDayTime : time;
+        Show();
+    }
+
+    private string Describe(DateOnly date, TimeOnly? time)
+    {
+        if (_timed) time ??= _allDayTime;
+        return DueFormat.Due(date, time, DateOnly.FromDateTime(DateTime.Now), CultureInfo.CurrentCulture) + (time is null ? " · all day" : "");
+    }
 
     // ── The picker ────────────────────────────────────────────────────────────────────────────────────────
 
@@ -146,7 +160,7 @@ internal sealed class DueField : StackPanel
             SelectedDate = shown.ToDateTime(TimeOnly.MinValue),
             DisplayDate = shown.ToDateTime(TimeOnly.MinValue),
         };
-        var allDay = new CheckBox { Content = "All day", IsChecked = _date is null || _time is null, VerticalAlignment = VerticalAlignment.Center };
+        var allDay = new CheckBox { Content = "All day", IsChecked = !_timed && (_date is null || _time is null), VerticalAlignment = VerticalAlignment.Center, IsVisible = !_timed };
         var time = new TimePicker
         {
             SelectedTime = (_time ?? _allDayTime).ToTimeSpan(),

@@ -86,12 +86,18 @@ internal static class HeadlessRenderer
         Capture(main, outDir, "main_kanban.png");
         main.Navigate(MainPage.Tasks, shell.Store.All.First(t => t.Flags.Count > 1).Id);
         Capture(main, outDir, "main_task_flags.png");
-        main.Editor!.PoseFlagDialog(edit: false);
+        main.Editor!.PoseFlagDialog(edit: false, reason: "With seng until tomorrow 9am"); // the revisit follows the reason
         Capture(main, outDir, "main_task_flag_dialog.png");
         main.Editor!.Leave(); // closes the dialog
         main.Editor!.PoseReminders();
         Capture(main, outDir, "main_task_reminders_dialog.png");
         main.Editor!.Leave();
+        main.Editor!.PosePendingTitle("Get the roofing quote signed and filed"); // ✓ / ✗ under the title
+        Capture(main, outDir, "main_task_pending_title.png");
+        main.Navigate(MainPage.Kanban); // leaving with it unsaved asks first
+        Capture(main, outDir, "main_task_unsaved_prompt.png");
+        main.Editor!.Leave(); // "Keep editing"
+        main.Editor!.PosePendingTitle("Get the roofing quote signed");
         main.Navigate(MainPage.Tasks, shell.Store.All.First(t => t.DueTime is not null && !t.Completed).Id);
         Capture(main, outDir, "main_task_timed.png");
         main.Navigate(MainPage.Tasks, shell.Store.All.First(t => t.Title.StartsWith("Renew")).Id);

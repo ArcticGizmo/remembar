@@ -81,6 +81,12 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
   (`ReminderKind.Revisit`, key `flag|<flagId>|<point>`, so "Revisit later" moving the date re-arms it). Change them
   through `TodoStore.AddFlag`/`UpdateFlag`/`RemoveFlag`/`RevisitLater`. The old single `Waiting` is read from
   older files only and folded into a Waiting-on flag on load; never write it. Flag wording lives in `FlagText`.
+  A revisit always has a time (it's a reminder): a date alone takes the day start (`AllDayReminderTime`, shown as
+  "Your day starts at").
+- **Every edit is audited by the store** (`TodoItem.History`, `TaskHistory.Diff` of before/after inside
+  `TodoStore.Update`), whoever made it. Values are stored raw and worded by `TaskHistory.Describe`. Don't log from
+  the UI; go through the store. Title and notes commit explicitly in the editor (✓/Enter), so one edit is one entry;
+  `MainWindow.Guard` asks before leaving a task with an unsaved edit.
 
 - **Windows talk to the app through `IAppShell`**, never `App` directly: the store, settings, `SaveSettings()`
   (persists and applies live: theme, reminder schedule), hotkey rebinding, and opening the palette or a window. The

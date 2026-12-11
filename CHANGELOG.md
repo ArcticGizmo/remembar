@@ -32,6 +32,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The strip: its + is quick add, a click anywhere else shows your tasks
 - A task's status is a dropdown (choosing Done is marking it done), with Delete tucked in a ⋯ menu
 - A bell beside the due date counts down to the next reminder; click it to change them
+- Every task keeps a history: renames, status, dates, flags, snoozes, all of it, under Activity
+- Title and notes save when you say so (✓, Enter), and leaving with an edit unsaved asks first
+- A flag's revisit follows its reason ("with seng until tomorrow 9am"), with +1/+2/+3 days and +1 week picks
+- "Your day starts at" keeps revisits and all-day reminders out of the small hours
 - A strip stranded off-screen (monitor unplugged, scaling changed) walks back by the shortest route
 - The strip keeps to the edge when the taskbar, or a docked bar like perch's sidebar, changes size
 - Settings in tidy cards, centred like the task list

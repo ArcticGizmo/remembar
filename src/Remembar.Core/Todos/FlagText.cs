@@ -1,3 +1,6 @@
+using System.Globalization;
+using Remembar.Parsing;
+
 namespace Remembar.Todos;
 
 /// <summary>How flags read to people (the editor, the summary, toasts, the CLI): one source, so they all agree.</summary>
@@ -22,6 +25,21 @@ public static class FlagText
         FlagKind.Question => "What needs answering?",
         _ => "Why is it flagged?",
     };
+
+    /// <summary>
+    /// The revisit a flag's reason names, if it names one: "with seng until tomorrow 9am" is tomorrow at 9:00. Read by
+    /// the same parser as due dates. A revisit always has a time (it's a reminder), so a date alone lands at
+    /// <paramref name="dayStart"/>. Null when the reason names no date.
+    /// </summary>
+    public static (DateOnly Date, TimeOnly Time)? RevisitIn(string reason, DateTime nowLocal, CultureInfo culture, TimeOnly dayStart)
+    {
+        if (string.IsNullOrWhiteSpace(reason)) return null;
+        DueParse parse = DueParser.Parse(reason, nowLocal, culture);
+        return parse.Due is { } due ? (due.Date, due.Time ?? dayStart) : null;
+    }
+
+    /// <summary>A quick pick: <paramref name="days"/> from today, at the start of the day.</summary>
+    public static (DateOnly Date, TimeOnly Time) RevisitAfter(int days, DateOnly today, TimeOnly dayStart) => (today.AddDays(days), dayStart);
 
     /// <summary>"Waiting on Sam", "Blocker: no API key", "Question: which colour?", or just the label without a reason.</summary>
     public static string Describe(TaskFlag flag)

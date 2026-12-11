@@ -59,7 +59,7 @@ internal sealed class MainWindowHost
     /// <summary>Closes every main window (on exit).</summary>
     public void CloseAll()
     {
-        foreach (MainWindow window in _windows.ToList()) window.Close();
+        foreach (MainWindow window in _windows.ToList()) window.CloseNow(); // the app is exiting: no "unsaved changes" stop
         _windows.Clear();
     }
 }

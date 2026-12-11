@@ -105,21 +105,26 @@ public sealed class TodoStore
             DueTime = dueDate is null ? null : dueTime,
             CreatedUtc = now,
             UpdatedUtc = now,
+            History = [new TaskEvent { AtUtc = now, Kind = TaskHistory.Created }],
         };
         _items.Add(item);
         Commit();
         return item;
     }
 
-    /// <summary>Applies <paramref name="edit"/> to the item with <paramref name="id"/>, stamps it and saves.
+    /// <summary>Applies <paramref name="edit"/> to the item with <paramref name="id"/>, records what changed in its
+    /// <see cref="TodoItem.History"/>, stamps it and saves.
     /// Returns false when there's no such item.</summary>
     public bool Update(string id, Action<TodoItem> edit)
     {
         if (Get(id) is not { } item) return false;
+        TodoItem before = item.Clone();
         edit(item);
         if (item.DueDate is null) item.DueTime = null;
         Normalise(item);
         item.UpdatedUtc = _clock.GetUtcNow().UtcDateTime;
+        item.History ??= [];
+        TaskHistory.Append(item, TaskHistory.Diff(before, item, item.UpdatedUtc)); // the audit trail, whoever edited it
         Commit();
         return true;
     }

@@ -42,6 +42,7 @@ internal sealed class MainWindow : Window
     private readonly History<Place> _history = new();
     private MainPage _current = (MainPage)(-1);
     private ItemEditor? _editor;
+    private bool _closeConfirmed;
 
     public MainWindow(IAppShell shell)
     {
@@ -146,6 +147,13 @@ internal sealed class MainWindow : Window
         // The mouse's own back and forward buttons, wherever the pointer is.
         AddHandler(PointerPressedEvent, OnPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         _shell.Store.Changed += OnStoreChanged;
+        // Closing the window with an unsaved title or notes edit asks first, like any other way out.
+        Closing += (_, e) =>
+        {
+            if (_closeConfirmed || _editor is not { HasPendingEdits: true } editor) return;
+            e.Cancel = true;
+            editor.ConfirmLeave(() => { _closeConfirmed = true; Close(); });
+        };
         Closed += (_, _) =>
         {
             _shell.Store.Changed -= OnStoreChanged;
@@ -160,26 +168,33 @@ internal sealed class MainWindow : Window
 
     /// <summary>Shows <paramref name="page"/>; with <paramref name="itemId"/>, opens that task over it. A new place in
     /// the history.</summary>
-    public void Navigate(MainPage page, string? itemId = null)
+    public void Navigate(MainPage page, string? itemId = null) => Guard(() =>
     {
         if (page == MainPage.Settings) itemId = null;
         Visit(new Place(page, itemId));
-    }
+    });
 
     /// <summary>Opens a task full view over the current tab.</summary>
-    public void OpenTask(string id)
+    public void OpenTask(string id) => Guard(() =>
     {
         if (_shell.Store.Get(id) is null) return;
         Visit(new Place(TabFor(_current), id));
-    }
+    });
 
     /// <summary>Opens a blank task over the current tab. Not a place in the history until it's created.</summary>
-    public void NewTask()
+    public void NewTask() => Guard(() =>
     {
         // Back (or Cancel) from the draft returns to wherever you were, which is still the history's current place.
         MainPage tab = TabFor(_current);
         var editor = new ItemEditor(_shell, null, created => FromDraft(tab, created), Label(tab));
         Show(tab, editor, forward: true);
+    });
+
+    // Every way out of an open task goes through here: an unsaved title or notes edit asks first (Save, Discard, or stay).
+    private void Guard(Action go)
+    {
+        if (_editor is { } editor) editor.ConfirmLeave(go);
+        else go();
     }
 
     private void FromDraft(MainPage tab, string? created)
@@ -194,7 +209,7 @@ internal sealed class MainWindow : Window
         else ShowPlace(_history.Current ?? new Place(tab), forward: false);
     }
 
-    private void GoBack()
+    private void GoBack() => Guard(() =>
     {
         // Back from a draft leaves it, landing where it was opened from.
         if (_editor is { IsDraft: true })
@@ -203,12 +218,12 @@ internal sealed class MainWindow : Window
             return;
         }
         if (_history.Back(Exists) is { } place) ShowPlace(place, forward: false);
-    }
+    });
 
-    private void GoForward()
+    private void GoForward() => Guard(() =>
     {
         if (_history.Forward(Exists) is { } place) ShowPlace(place, forward: true);
-    }
+    });
 
     private void Visit(Place place, bool? forward = null)
     {
@@ -293,6 +308,13 @@ internal sealed class MainWindow : Window
         else if (_current == MainPage.Kanban) _board.Refresh();
     }
 
+    /// <summary>Closes without asking about unsaved edits (the app is exiting).</summary>
+    public void CloseNow()
+    {
+        _closeConfirmed = true;
+        Close();
+    }
+
     /// <summary>Headless render only.</summary>
     internal TasksView Tasks => _tasks;
 
@@ -315,14 +337,15 @@ internal sealed class MainWindow : Window
         _clearSearch.IsVisible = q.Length > 0;
         _tasks.SetQuery(q);
         _board.SetQuery(q);
-        if (_editor is not null) Navigate(_current); // searching from inside a task returns to its tab to show results
+        // Searching from inside a task returns to its tab to show results, unless that would drop an unsaved edit.
+        if (_editor is { HasPendingEdits: false }) Visit(new Place(_current));
     }
 
     private void OnStoreChanged()
     {
         UpdateCount();
         // The open task was deleted elsewhere (another window, quick add): nothing left to edit.
-        if (_editor?.ItemId is { } id && _shell.Store.Get(id) is null) Navigate(_current);
+        if (_editor?.ItemId is { } id && _shell.Store.Get(id) is null) Visit(new Place(_current)); // nothing left to save into
         else
         {
             _editor?.Refresh(); // a toast's "Clear flag", a snooze, a reminder going off
@@ -340,7 +363,7 @@ internal sealed class MainWindow : Window
         else if (e.KeyModifiers == KeyModifiers.Alt && e.Key == Key.Right) { GoForward(); e.Handled = true; }
         else if (e.Key == Key.Escape)
         {
-            if (_editor is not null) { _editor.Leave(); e.Handled = true; }
+            if (_editor is not null) { _editor.HandleEscape(); e.Handled = true; }
             else if (!string.IsNullOrEmpty(_search.Text)) { _search.Text = ""; e.Handled = true; }
         }
     }

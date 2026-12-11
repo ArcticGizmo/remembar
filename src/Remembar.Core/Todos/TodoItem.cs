@@ -109,6 +109,9 @@ public sealed class TodoItem
     /// <summary>Its flags, in the order they were raised.</summary>
     public List<TaskFlag> Flags { get; set; } = [];
 
+    /// <summary>What happened to it, oldest first (see <see cref="TaskHistory"/>). Recorded by the store.</summary>
+    public List<TaskEvent> History { get; set; } = [];
+
     /// <summary>Legacy: the pre-flags waiting marker, read from older files and folded into <see cref="Flags"/> by the
     /// store. Always null in memory after a load.</summary>
     public WaitingInfo? Waiting { get; set; }
@@ -140,6 +143,7 @@ public sealed class TodoItem
         SnoozedUntilUtc = SnoozedUntilUtc,
         Stage = Stage,
         Flags = Flags.Select(fl => fl.Clone()).ToList(),
+        History = History.Select(e => e.Clone()).ToList(),
         Waiting = Waiting?.Clone(),
         FiredReminders = [.. FiredReminders],
         Completed = Completed,

@@ -35,7 +35,15 @@ internal sealed class ItemEditor : Border
     private readonly string _backLabel;
     private readonly TextBox _title;
     private readonly ModalHost _modal;
-    private readonly ComboBox _status = new() { Width = 160, VerticalAlignment = VerticalAlignment.Center };
+    // As wide as the status it shows (it opens wider, to fit them all).
+    private readonly ComboBox _status = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBox _notes;
+    private readonly StackPanel _titleActions;
+    private readonly StackPanel _notesActions;
+    private readonly StackPanel _activity = new() { Spacing = 2 };
+    private bool _showAllActivity;
+    private string _committedTitle;
+    private string _committedNotes;
     private readonly Button _chip;
     private readonly PathIcon _chipIcon = Ui.Icon(Icons.Bell, 14);
     private readonly TextBlock _chipText = new() { FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center };
@@ -61,24 +69,37 @@ internal sealed class ItemEditor : Border
             TextWrapping = TextWrapping.Wrap,
             PlaceholderText = _draft ? "What needs doing?" : "Title",
         };
-        _title.LostFocus += (_, _) => { if (!_draft) CommitTitle(); };
+        _committedTitle = _item.Title;
+        _committedNotes = _item.Notes;
+        // Title and notes save only when you say so (✓, Enter, or Ctrl+Enter in the notes), not on every keystroke or
+        // focus change, so one edit is one change in the history. Leaving with an edit unsaved asks first.
         _title.KeyDown += (_, e) =>
         {
             if (e.Key != Key.Enter) return;
             e.Handled = true;
             if (_draft) Create(); else CommitTitle();
         };
+        _titleActions = CommitButtons(CommitTitle, () => _title.Text = _committedTitle);
+        _title.TextChanged += (_, _) => _titleActions.IsVisible = !_draft && (_title.Text ?? "") != _committedTitle;
 
-        var notes = new TextBox
+        _notes = new TextBox
         {
             Text = _item.Notes,
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
             MinHeight = 110,
-            PlaceholderText = "Notes",
+            PlaceholderText = _draft ? "Notes" : "Notes (Ctrl+Enter to save)",
         };
-        notes.LostFocus += (_, _) => Save(t => t.Notes = notes.Text ?? "");
-        notes.TextChanged += (_, _) => { if (_draft) _item.Notes = notes.Text ?? ""; };
+        _notes.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter && e.KeyModifiers.HasFlag(KeyModifiers.Control) && !_draft) { e.Handled = true; CommitNotes(); }
+        };
+        _notesActions = CommitButtons(CommitNotes, () => _notes.Text = _committedNotes);
+        _notes.TextChanged += (_, _) =>
+        {
+            if (_draft) _item.Notes = _notes.Text ?? "";
+            else _notesActions.IsVisible = (_notes.Text ?? "") != _committedNotes;
+        };
 
         var due = new DueField(_item.DueDate, _item.DueTime, shell.Settings.AllDayReminderTime, (d, t) =>
         {
@@ -112,13 +133,16 @@ internal sealed class ItemEditor : Border
             {
                 Header(),
                 _title,
+                _titleActions,
                 Ui.Caption("Due"),
                 dueRow,
                 _snooze,
                 _flags,
                 Ui.Caption("Notes"),
-                notes,
+                _notes,
+                _notesActions,
                 Footnote(),
+                _activity,
             },
         };
         _modal = new ModalHost(new ScrollViewer
@@ -139,6 +163,108 @@ internal sealed class ItemEditor : Border
         UpdateChip();
         PaintSnooze();
         PaintFlags();
+        PaintActivity();
+    }
+
+    // ── Title and notes: explicit save ────────────────────────────────────────────────────────────────────
+
+    // ✓ and ✗ under a field, shown only while it holds an unsaved edit (Jira's pattern).
+    private static StackPanel CommitButtons(Action commit, Action revert)
+    {
+        Button ok = Ui.IconButton(Icons.Check, "Save (Enter)", commit, 14);
+        ok.Classes.Add(Ui.AccentClass);
+        if (ok.Content is PathIcon tick) tick.Foreground = Ui.Brush(ThemeTokens.OnAccent);
+        Button cancel = Ui.IconButton(Icons.Close, "Undo the edit (Esc)", revert, 14);
+        cancel.Background = Ui.Brush(ThemeTokens.SurfaceRaised);
+        return new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 4,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 2, 0, 0),
+            IsVisible = false,
+            Children = { ok, cancel },
+        };
+    }
+
+    /// <summary>The title or notes hold an edit not yet saved (never for a draft, which saves on Create).</summary>
+    public bool HasPendingEdits => !_draft && ((_title.Text ?? "") != _committedTitle || (_notes.Text ?? "") != _committedNotes);
+
+    /// <summary>
+    /// Before the window goes elsewhere: with no unsaved edit, <paramref name="proceed"/> at once; otherwise ask
+    /// (Save, Discard, or keep editing, which doesn't proceed).
+    /// </summary>
+    public void ConfirmLeave(Action proceed)
+    {
+        if (!HasPendingEdits) { proceed(); return; }
+        string what = (_title.Text ?? "") != _committedTitle && (_notes.Text ?? "") != _committedNotes ? "title and notes"
+            : (_title.Text ?? "") != _committedTitle ? "title" : "notes";
+        _modal.Open("Unsaved changes", Ui.Muted($"You've changed the {what} but haven't saved. Save before leaving?", 13),
+        [
+            Ui.TextButton("Discard", () => { RevertPending(); _modal.Close(); proceed(); }, danger: true),
+            Ui.TextButton("Keep editing", () => _modal.Close()),
+            Ui.TextButton("Save", () => { CommitTitle(); CommitNotes(); _modal.Close(); proceed(); }, accent: true),
+        ]);
+    }
+
+    private void RevertPending()
+    {
+        _title.Text = _committedTitle;
+        _notes.Text = _committedNotes;
+    }
+
+    /// <summary>Esc: closes a modal, else undoes an unsaved edit in the box you're in, else leaves (asking first if an
+    /// edit elsewhere is unsaved).</summary>
+    public void HandleEscape()
+    {
+        if (_modal.Close()) return;
+        if (_title.IsFocused && (_title.Text ?? "") != _committedTitle) { _title.Text = _committedTitle; return; }
+        if (_notes.IsFocused && (_notes.Text ?? "") != _committedNotes) { _notes.Text = _committedNotes; return; }
+        Leave();
+    }
+
+    // ── Activity: the audit trail ─────────────────────────────────────────────────────────────────────────
+
+    private const int ActivityShown = 5;
+
+    private void PaintActivity()
+    {
+        _activity.Children.Clear();
+        if (_draft || _item.History.Count == 0) return;
+        _activity.Children.Add(Ui.Caption("Activity", new Thickness(0, 18, 0, 6)));
+        DateOnly today = DateOnly.FromDateTime(DateTime.Now);
+        var newestFirst = Enumerable.Reverse(_item.History).ToList();
+        foreach (TaskEvent e in _showAllActivity ? newestFirst : newestFirst.Take(ActivityShown))
+        {
+            var line = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+            var text = new TextBlock
+            {
+                Text = TaskHistory.Describe(e, today, CultureInfo.CurrentCulture),
+                FontSize = 12.5,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = Ui.Brush(ThemeTokens.TextPrimary),
+            };
+            var stamp = new TextBlock { Text = Stamp(e.AtUtc), FontSize = 11.5, Margin = new Thickness(16, 0, 0, 0), Foreground = Ui.Brush(ThemeTokens.TextFaint) };
+            Grid.SetColumn(stamp, 1);
+            line.Children.Add(text);
+            line.Children.Add(stamp);
+            _activity.Children.Add(line);
+        }
+        if (newestFirst.Count > ActivityShown)
+        {
+            var more = new Button
+            {
+                Content = _showAllActivity ? "Show less" : $"Show all {newestFirst.Count}",
+                FontSize = 12,
+                Padding = new Thickness(0, 4),
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Foreground = Ui.Brush(ThemeTokens.Link),
+                Cursor = new Cursor(StandardCursorType.Hand),
+            };
+            more.Click += (_, _) => { _showAllActivity = !_showAllActivity; PaintActivity(); };
+            _activity.Children.Add(more);
+        }
     }
 
     // ── Header: back, then status, Flag and ⋯ ─────────────────────────────────────────────────────────────
@@ -166,30 +292,20 @@ internal sealed class ItemEditor : Border
         ToolTip.SetTip(back, $"Back to {_backLabel} (Esc)");
         back.Click += (_, _) => Leave();
 
-        var flag = new Button
-        {
-            Padding = new Thickness(10, 5),
-            Cursor = new Cursor(StandardCursorType.Hand),
-            VerticalAlignment = VerticalAlignment.Center,
-            Content = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 6,
-                Children = { Ui.Icon(Icons.Flag, 14, ThemeTokens.TextMuted), new TextBlock { Text = "Flag", VerticalAlignment = VerticalAlignment.Center } },
-            },
-        };
-        ToolTip.SetTip(flag, "Flag it: waiting on someone, blocked, a question… with a date to revisit");
-        flag.Click += (_, _) => OpenFlag(null);
-
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { _status, flag } };
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { _status } };
         if (_draft)
         {
             actions.Children.Add(Ui.TextButton("Cancel", () => _back(null)));
             actions.Children.Add(Ui.TextButton("Create task", Create, accent: true));
         }
-        else
+
+        // ⋯: Flag, and (for a saved task) Delete.
+        var flag = new MenuItem { Header = "Flag…", Icon = Ui.Icon(Icons.Flag, 14, ThemeTokens.TextMuted) };
+        ToolTip.SetTip(flag, "Waiting on someone, blocked, a question… with a date to revisit");
+        flag.Click += (_, _) => _ = OpenFlag(null);
+        var menu = new MenuFlyout { Placement = Avalonia.Controls.PlacementMode.BottomEdgeAlignedRight, Items = { flag } };
+        if (!_draft)
         {
-            Button more = Ui.IconButton(Icons.MoreVert, "More", () => { }, 18);
             var delete = new MenuItem
             {
                 Header = "Delete task",
@@ -197,9 +313,12 @@ internal sealed class ItemEditor : Border
                 Foreground = Ui.Brush(ThemeTokens.Danger),
             };
             delete.Click += (_, _) => { _shell.Store.Delete(_item.Id); _shell.ItemGone(_item.Id); _back(null); };
-            more.Flyout = new MenuFlyout { Placement = Avalonia.Controls.PlacementMode.BottomEdgeAlignedRight, Items = { delete } };
-            actions.Children.Add(more);
+            menu.Items.Add(new Separator());
+            menu.Items.Add(delete);
         }
+        Button more = Ui.IconButton(Icons.MoreVert, "More", () => { }, 18);
+        more.Flyout = menu;
+        actions.Children.Add(more);
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(0, 0, 0, 12), Children = { back, actions } };
         Grid.SetColumn(actions, 2);
@@ -212,19 +331,25 @@ internal sealed class ItemEditor : Border
     /// <summary>A new task not yet created.</summary>
     public bool IsDraft => _draft;
 
-    /// <summary>Headless render only: opens the flag prompt (for a new flag, or the first one).</summary>
-    internal void PoseFlagDialog(bool edit) => OpenFlag(edit ? _item.Flags.FirstOrDefault() : null);
+    /// <summary>Headless render only: opens the flag prompt (for a new flag, or the first one), with a reason typed.</summary>
+    internal void PoseFlagDialog(bool edit, string? reason = null)
+    {
+        TextBox box = OpenFlag(edit ? _item.Flags.FirstOrDefault() : null);
+        if (reason is not null) box.Text = reason;
+    }
+
+    /// <summary>Headless render only: an unsaved title edit, as typed.</summary>
+    internal void PosePendingTitle(string text) => _title.Text = text;
 
     /// <summary>Headless render only: opens the reminders dialog.</summary>
     internal void PoseReminders() => OpenReminders();
 
-    /// <summary>Esc or the back link: close an open modal first; otherwise commit the title and return to the list (a
-    /// draft is simply dropped).</summary>
+    /// <summary>The back link: return to the list, asking first if the title or notes hold an unsaved edit (a draft is
+    /// simply dropped).</summary>
     public void Leave()
     {
-        if (_modal.Close()) return;
-        if (!_draft) CommitTitle();
-        _back(null);
+        if (_modal.IsOpen) { _modal.Close(); return; }
+        ConfirmLeave(() => _back(null));
     }
 
     // ── Status: Todo / In progress / Done ──────────────────────────────────────────────────────────────────────
@@ -337,7 +462,7 @@ internal sealed class ItemEditor : Border
             Child = grid,
         };
         ToolTip.SetTip(row, "Edit this flag");
-        row.PointerPressed += (_, e) => { if (e.GetCurrentPoint(row).Properties.IsLeftButtonPressed) OpenFlag(flag); };
+        row.PointerPressed += (_, e) => { if (e.GetCurrentPoint(row).Properties.IsLeftButtonPressed) _ = OpenFlag(flag); };
         return row;
     }
 
@@ -349,11 +474,18 @@ internal sealed class ItemEditor : Border
     }
 
     // The flag prompt: what kind, why, and when to revisit (read like the due date: "friday", "in 3 days").
-    private void OpenFlag(TaskFlag? existing)
+    private TextBox OpenFlag(TaskFlag? existing)
     {
         FlagKind kind = existing?.Kind ?? FlagKind.WaitingOn;
-        DateOnly? revisit = existing is null ? DateOnly.FromDateTime(DateTime.Now).AddDays(Math.Max(1, _shell.Settings.FollowUpDays)) : existing.RevisitDate;
-        TimeOnly? revisitTime = existing?.RevisitTime;
+        TimeOnly dayStart = _shell.Settings.AllDayReminderTime;
+        DateOnly today = DateOnly.FromDateTime(DateTime.Now);
+        // A new flag starts a few days out (the "Revisit later" interval), at the start of the day: a reminder always has
+        // a time, so there's no all-day revisit.
+        DateOnly? initialDate = existing is null ? today.AddDays(Math.Max(1, _shell.Settings.FollowUpDays)) : existing.RevisitDate;
+        TimeOnly? initialTime = initialDate is null ? null : existing?.RevisitTime ?? dayStart;
+        DateOnly? revisit = initialDate;
+        TimeOnly? revisitTime = initialTime;
+        bool chosen = false; // set once you pick a revisit yourself: then the reason stops steering it
 
         var reason = new TextBox { Text = existing?.Reason ?? "", PlaceholderText = FlagText.ReasonPrompt(kind) };
         var kinds = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
@@ -385,8 +517,30 @@ internal sealed class ItemEditor : Border
         }
         PaintKinds();
 
-        var when = new DueField(revisit, revisitTime, _shell.Settings.AllDayReminderTime, (d, t) => { revisit = d; revisitTime = t; },
-            "No revisit. Type “friday”, “in 3 days”, “tomorrow 2pm”…");
+        var when = new DueField(revisit, revisitTime, dayStart, (d, t) => { revisit = d; revisitTime = t; chosen = true; },
+            "No revisit. Type “friday”, “in 3 days”, “tomorrow 2pm”…", timed: true);
+
+        // "With seng until tomorrow 9am": a date in the reason sets the revisit, as a date in quick add sets the due date.
+        reason.TextChanged += (_, _) =>
+        {
+            if (chosen) return;
+            var named = FlagText.RevisitIn(reason.Text ?? "", DateTime.Now, CultureInfo.CurrentCulture, dayStart);
+            (revisit, revisitTime) = named is { } n ? (n.Date, n.Time) : (initialDate, initialTime);
+            when.SetQuietly(revisit, revisitTime);
+        };
+
+        Button Pick(string label, int days)
+        {
+            var b = new Button { Content = label, FontSize = 12, Padding = new Thickness(10, 3), Cursor = new Cursor(StandardCursorType.Hand) };
+            b.Click += (_, _) =>
+            {
+                (DateOnly d, TimeOnly t) = FlagText.RevisitAfter(days, today, dayStart);
+                (revisit, revisitTime, chosen) = (d, t, true);
+                when.SetQuietly(d, t);
+            };
+            return b;
+        }
+        var picks = new WrapPanel { ItemSpacing = 6, LineSpacing = 6, Children = { Pick("+1 day", 1), Pick("+2 days", 2), Pick("+3 days", 3), Pick("+1 week", 7) } };
 
         void Commit()
         {
@@ -416,7 +570,8 @@ internal sealed class ItemEditor : Border
                 reason,
                 Ui.Caption("Revisit"),
                 when,
-                Ui.Muted("A reminder fires then, with “Revisit later” and “Clear flag”. Leave it empty for no reminder.", 11.5),
+                picks,
+                Ui.Muted("A reminder fires then, with “Revisit later” and “Clear flag”. A date in the reason sets it; a day on its own means the start of your day. Leave it empty for no reminder.", 11.5),
             },
         };
         var buttons = new List<Control>();
@@ -425,6 +580,7 @@ internal sealed class ItemEditor : Border
         buttons.Add(Ui.TextButton(existing is null ? "Add flag" : "Save", Commit, accent: true));
         _modal.Open(existing is null ? "Flag this task" : "Edit flag", body, buttons, PaintFlags);
         Dispatcher.UIThread.Post(() => reason.Focus(), DispatcherPriority.Background);
+        return reason;
     }
 
     // ── Reminders: the list in force, always ──────────────────────────────────────────────────────────────
@@ -539,11 +695,24 @@ internal sealed class ItemEditor : Border
 
     // ── Saving ────────────────────────────────────────────────────────────────────────────────────────────
 
+    private void CommitNotes()
+    {
+        string text = _notes.Text ?? "";
+        if (text != _item.Notes) Save(t => t.Notes = text);
+        _committedNotes = text;
+        _notesActions.IsVisible = false;
+        if (!_draft) PaintActivity();
+    }
+
     private void CommitTitle()
     {
         string text = (_title.Text ?? "").Trim();
-        if (text.Length == 0) { _title.Text = _item.Title; return; } // never blank a title
+        if (text.Length == 0) { _title.Text = _committedTitle; return; } // never blank a title
         if (text != _item.Title) Save(t => t.Title = text);
+        _committedTitle = text;
+        _title.Text = text; // trimmed
+        _titleActions.IsVisible = false;
+        if (!_draft) PaintActivity();
     }
 
     // A draft collects edits on its own copy until Create; a saved task writes through the store.

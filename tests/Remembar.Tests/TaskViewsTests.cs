@@ -158,6 +158,21 @@ public sealed class TaskViewsTests : IDisposable
     public void Flags_describe_themselves(FlagKind kind, string reason, string text) =>
         Assert.Equal(text, FlagText.Describe(new TaskFlag { Kind = kind, Reason = reason }));
 
+    [Theory]
+    [InlineData("With seng until tomorrow 9am", "2026-12-10 09:00")]
+    [InlineData("blocked on review friday", "2026-12-11 09:00")] // a date alone lands at the day start
+    [InlineData("Sam says in 2 hours", "2026-12-09 12:30")]
+    public void A_flag_reason_can_name_its_revisit(string reason, string expected)
+    {
+        var at = FlagText.RevisitIn(reason, Now, System.Globalization.CultureInfo.InvariantCulture, NineAm);
+        Assert.NotNull(at);
+        Assert.Equal(expected, at.Value.Date.ToDateTime(at.Value.Time).ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public void A_reason_without_a_date_names_no_revisit() =>
+        Assert.Null(FlagText.RevisitIn("waiting on Sam", Now, System.Globalization.CultureInfo.InvariantCulture, NineAm));
+
     // ── The editor's reminder chip ────────────────────────────────────────────────────────────────────────
 
     [Fact]
