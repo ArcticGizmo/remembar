@@ -5,7 +5,7 @@ using Remembar.Todos;
 namespace Remembar.App.Services;
 
 /// <summary>The pages of the main window.</summary>
-public enum MainPage { Tasks, Settings }
+public enum MainPage { Tasks, Kanban, Settings }
 
 /// <summary>
 /// What the windows need from the app: the shared store and settings, and the app-wide actions (apply settings,

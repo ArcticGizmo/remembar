@@ -1,7 +1,29 @@
-namespace Remembar.Todos;
+﻿namespace Remembar.Todos;
+
+/// <summary>Where a task is on the board. <see cref="Done"/> is the same thing as <see cref="TodoItem.Completed"/>;
+/// the store keeps the two in step.</summary>
+public enum TaskStage { Todo, Doing, Done }
 
 /// <summary>
-/// One to-do / reminder. Mutable (edited in place, round-tripped through <see cref="TodoStore"/>'s JSON).
+/// "Waiting on someone": not a stage, a flag a task in any column can carry. Who or what it's waiting on, since when,
+/// and when to follow up (a reminder fires then). Wall-clock local like the due date.
+/// </summary>
+public sealed class WaitingInfo
+{
+    public string On { get; set; } = "";
+    public DateTime SinceUtc { get; set; } = DateTime.UtcNow;
+    public DateOnly? FollowUpDate { get; set; }
+    public TimeOnly? FollowUpTime { get; set; }
+
+    /// <summary>The local instant the follow-up reminder fires: its time, or the all-day time on its date.</summary>
+    public DateTime? FollowUpPoint(TimeOnly allDayTime) =>
+        FollowUpDate is { } d ? d.ToDateTime(FollowUpTime ?? allDayTime) : null;
+
+    public WaitingInfo Clone() => new() { On = On, SinceUtc = SinceUtc, FollowUpDate = FollowUpDate, FollowUpTime = FollowUpTime };
+}
+
+/// <summary>
+/// One task. Mutable (edited in place, round-tripped through <see cref="TodoStore"/>'s JSON).
 /// </summary>
 /// <remarks>
 /// <para><b>Due is wall-clock local, not UTC.</b> <see cref="DueDate"/> is a calendar date and
@@ -37,6 +59,12 @@ public sealed class TodoItem
     /// </summary>
     public List<string> FiredReminders { get; set; } = [];
 
+    /// <summary>To do, Doing or Done (the board's columns). Done ⇔ <see cref="Completed"/>.</summary>
+    public TaskStage Stage { get; set; }
+
+    /// <summary>Set while the task is waiting on someone or something; null otherwise.</summary>
+    public WaitingInfo? Waiting { get; set; }
+
     public bool Completed { get; set; }
     public DateTime? CompletedUtc { get; set; }
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
@@ -62,6 +90,8 @@ public sealed class TodoItem
         DueTime = DueTime,
         ReminderMinutes = ReminderMinutes is null ? null : [.. ReminderMinutes],
         SnoozedUntilUtc = SnoozedUntilUtc,
+        Stage = Stage,
+        Waiting = Waiting?.Clone(),
         FiredReminders = [.. FiredReminders],
         Completed = Completed,
         CompletedUtc = CompletedUtc,

@@ -16,7 +16,8 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
   `App.axaml.cs` (tray/hotkey/toast wiring, and the windows' `IAppShell`), `PlatformServices` (composition root),
   `Services/` (`IAppShell`, `MainWindowHost`, `ReminderService`, `StripController`), `Views/` (`QuickAddWindow` the
   palette, `StripWindow` + `DigestCard` the strip and its start-up summary, `MainWindow` (title bar with tabs) with
-  `TasksView` (list ↔ full-view `ItemEditor`, using `DueField` and `ReminderListEditor`) and `SettingsPage`, and
+  `TasksView` (the list), `KanbanView` (the board, hand-rolled drag) and `SettingsPage`; a task opens full view
+  in `ItemEditor` (using `DueField` and `ReminderListEditor`) over whichever tab it came from; and
   `Ui`: token brushes, vector `Icons`, bucket icon/label/colour, shared control shapes), `Notifications/WindowsToastNotifier`, `Rendering/HeadlessRenderer`.
 - `tests/Remembar.Tests/`: xUnit over Core.
 - `tools/IconGen`: regenerates `Assets/icon.{png,ico}`, `tray.png` and `landing-icon.png` from `remembar.svg`
@@ -47,7 +48,13 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
 
 ## Conventions
 
-- **The UI says "task", never "to-do".** The Core model keeps its `Todo*` names (and `todos.json`) for stability.
+- **The UI says "task", never "to-do", and "done", never "complete".** The Core model keeps its `Todo*` names,
+  `Completed` and `todos.json` for stability.
+- **Stage and done are one fact.** `TodoItem.Stage` (To do / Doing / Done) and `Completed` must agree; go through
+  `TodoStore.SetStage`/`SetCompleted` (which stamp `CompletedUtc` and clear snooze and waiting), never set either
+  directly. The store normalises on load and on every `Update`.
+- **"Waiting on…" is a flag, not a stage** (`TodoItem.Waiting`): its follow-up is a reminder kind of its own
+  (`ReminderKind.FollowUp`, key `followup|<point>`, so a nudge that moves the date re-arms it).
 
 - **Windows talk to the app through `IAppShell`**, never `App` directly: the store, settings, `SaveSettings()`
   (persists and applies live: theme, reminder schedule), hotkey rebinding, and opening the palette or a window. The

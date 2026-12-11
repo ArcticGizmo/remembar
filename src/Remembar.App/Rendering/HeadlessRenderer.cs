@@ -48,9 +48,16 @@ internal static class HeadlessRenderer
         var main = new MainWindow(shell);
         main.Show();
         Capture(main, outDir, "main_tasks.png");
-        main.Tasks.PoseShowCompleted(true);
-        Capture(main, outDir, "main_tasks_show_completed.png");
-        main.Tasks.PoseShowCompleted(false);
+        main.Tasks.PoseShowDone(true);
+        Capture(main, outDir, "main_tasks_show_done.png");
+        main.Tasks.PoseShowDone(false);
+        main.PoseSearch("flights"); // done a week ago: off the board, but search still finds it
+        Capture(main, outDir, "main_tasks_search.png");
+        main.PoseSearch("");
+        main.Navigate(MainPage.Kanban);
+        Capture(main, outDir, "main_kanban.png");
+        main.Navigate(MainPage.Tasks, shell.Store.All.First(t => t.Waiting is not null).Id);
+        Capture(main, outDir, "main_task_waiting.png");
         main.Navigate(MainPage.Tasks, shell.Store.All.First(t => t.DueTime is not null && !t.Completed).Id);
         Capture(main, outDir, "main_task_timed.png");
         main.Navigate(MainPage.Tasks, shell.Store.All.First(t => t.Title.StartsWith("Renew")).Id);
@@ -128,11 +135,19 @@ internal static class HeadlessRenderer
         store.Add("Stand-up notes", today, new TimeOnly(23, 30));
         TodoItem bob = store.Add("Call Bob about the release", today.AddDays(2), new TimeOnly(15, 0));
         store.Update(bob.Id, t => t.Notes = "Confirm the date for the 0.2 release and who writes the notes.");
+        TodoItem quote = store.Add("Get the roofing quote signed", today.AddDays(6));
+        store.SetStage(quote.Id, TaskStage.Doing);
+        store.SetWaiting(quote.Id, "Dave at Roofline", today);
+        TodoItem slides = store.Add("Draft the quarterly review slides", today.AddDays(1), new TimeOnly(10, 0));
+        store.SetStage(slides.Id, TaskStage.Doing);
         store.Add("Book dentist", today.AddDays(9));
         TodoItem notes = store.Add("Read the Avalonia 12 migration notes");
         store.Update(notes.Id, t => t.Notes = "Especially the WindowDecorations rename");
         foreach (string done in (string[])["Water the plants", "Pay the power bill", "Reply to Sam"])
             store.SetCompleted(store.Add(done).Id, true);
+        // An old one: done a week ago, so it's off the board's Done column but still found by search.
+        TodoItem old = store.Add("Book flights to Wellington");
+        store.Update(old.Id, t => { t.Completed = true; t.Stage = TaskStage.Done; t.CompletedUtc = DateTime.UtcNow.AddDays(-7); });
         return store;
     }
 

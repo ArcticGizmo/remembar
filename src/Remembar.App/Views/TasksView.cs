@@ -12,24 +12,27 @@ using Remembar.Todos;
 namespace Remembar.App.Views;
 
 /// <summary>
-/// The Tasks tab: the list (a quick-add box, then Overdue / Coming up / Later, and, with "Show completed" on, the
-/// completed tasks underneath), or one task open in the <see cref="ItemEditor"/>, which takes the whole view.
+/// The Tasks tab: a quick-add box, then the outstanding tasks (Doing first, then Overdue / Coming up / Later), and,
+/// with "Show done" on or while searching, the done ones underneath. Clicking a task opens it (the window shows the
+/// editor full view).
 /// </summary>
-internal sealed class TasksView : Panel
+internal sealed class TasksView : DockPanel
 {
     private readonly IAppShell _shell;
-    private readonly Control _listView;
+    private readonly Action<string> _open;
     private readonly StackPanel _list = new() { Margin = new Thickness(0, 4, 0, 16) };
-    private readonly ContentControl _detail = new() { IsVisible = false };
     private readonly TextBox _add;
     private readonly TextBlock _addHint;
-    private readonly CheckBox _showCompleted;
-    private ItemEditor? _editor;
+    private readonly CheckBox _showDone;
+    private string _query = "";
     private string? _highlight;
 
-    public TasksView(IAppShell shell)
+    public TasksView(IAppShell shell, Action<string> open)
     {
         _shell = shell;
+        _open = open;
+        MaxWidth = 820;
+        Margin = new Thickness(24, 0);
 
         _add = new TextBox { PlaceholderText = "Add a task: “send invoice friday”, “call Bob tomorrow 3pm”" };
         _add.TextChanged += (_, _) => UpdateHint();
@@ -37,119 +40,82 @@ internal sealed class TasksView : Panel
         _addHint = Ui.Muted("", 11.5);
         _addHint.Margin = new Thickness(2, 4, 0, 0);
 
-        // Completed tasks live in the same list, hidden by default.
-        _showCompleted = new CheckBox { Content = "Show completed", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
-        _showCompleted.IsCheckedChanged += (_, _) => Rebuild();
+        // Done tasks live in the same list, hidden by default (search finds them regardless).
+        _showDone = new CheckBox { Content = "Show done", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
+        _showDone.IsCheckedChanged += (_, _) => Rebuild();
 
-        var addRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { _add, _showCompleted } };
-        Grid.SetColumn(_showCompleted, 1);
+        var addRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { _add, _showDone } };
+        Grid.SetColumn(_showDone, 1);
         var top = new StackPanel { Margin = new Thickness(0, 16, 0, 4), Children = { addRow, _addHint } };
-
-        var column = new DockPanel { MaxWidth = 820, Margin = new Thickness(24, 0) };
-        DockPanel.SetDock(top, Dock.Top);
-        column.Children.Add(top);
-        column.Children.Add(new ScrollViewer
+        SetDock(top, Dock.Top);
+        Children.Add(top);
+        Children.Add(new ScrollViewer
         {
             Content = _list,
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
         });
-        _listView = column;
 
-        Children.Add(_listView);
-        Children.Add(_detail);
-
-        _shell.Store.Changed += OnStoreChanged;
+        _shell.Store.Changed += Rebuild;
         _shell.SettingsChanged += Rebuild;
         Rebuild();
     }
 
     public void Detach()
     {
-        _shell.Store.Changed -= OnStoreChanged;
+        _shell.Store.Changed -= Rebuild;
         _shell.SettingsChanged -= Rebuild;
     }
 
-    /// <summary>True while a task (or a new one) is open in the editor.</summary>
-    public bool IsEditing => _detail.IsVisible;
-
-    /// <summary>Opens <paramref name="id"/> in the editor, full view.</summary>
-    public void Open(string id)
+    /// <summary>Filters the list to tasks matching every word (title, notes, who it's waiting on), done ones included.</summary>
+    public void SetQuery(string query)
     {
-        if (_shell.Store.Get(id) is not { } item) { ShowList(); return; }
-        ShowEditor(new ItemEditor(_shell, item, () => ShowList(id)));
-    }
-
-    /// <summary>Opens a blank task in the editor; it's created on "Create task".</summary>
-    public void NewTask() => ShowEditor(new ItemEditor(_shell, null, () => ShowList()));
-
-    /// <summary>Back to the list, optionally highlighting the task you came from.</summary>
-    public void ShowList(string? highlight = null)
-    {
-        _editor = null;
-        _detail.Content = null;
-        _detail.IsVisible = false;
-        _listView.IsVisible = true;
-        _highlight = highlight;
+        _query = query.Trim();
         Rebuild();
     }
 
-    /// <summary>Esc: from the editor back to the list.</summary>
-    public bool Back()
+    /// <summary>Highlights the task you just came back from (or added).</summary>
+    public void Highlight(string? id)
     {
-        if (_editor is null) return false;
-        _editor.Leave();
-        return true;
+        _highlight = id;
+        Rebuild();
     }
 
-    public void Refresh() { if (!IsEditing) Rebuild(); }
+    public void Refresh() => Rebuild();
 
-    /// <summary>Headless render only: flips "Show completed".</summary>
-    internal void PoseShowCompleted(bool show) => _showCompleted.IsChecked = show;
+    public void FocusAdd() => _add.Focus();
 
-    public void FocusAdd() { if (!IsEditing) _add.Focus(); }
-
-    private void ShowEditor(ItemEditor editor)
-    {
-        _editor = editor;
-        _detail.Content = editor;
-        _listView.IsVisible = false;
-        _detail.IsVisible = true;
-    }
-
-    private void OnStoreChanged()
-    {
-        // The open task was deleted elsewhere (another window, quick add, the CLI): nothing left to edit.
-        if (_editor?.ItemId is { } id && _shell.Store.Get(id) is null) { ShowList(); return; }
-        if (!IsEditing) Rebuild();
-    }
-
-    // ── The list ──────────────────────────────────────────────────────────────────────────────────────────
+    /// <summary>Headless render only: flips "Show done".</summary>
+    internal void PoseShowDone(bool show) => _showDone.IsChecked = show;
 
     private void Rebuild()
     {
         var s = _shell.Settings;
         DateTime now = DateTime.Now;
         DateOnly today = DateOnly.FromDateTime(now);
-        var rows = TodoBuckets.Ordered(_shell.Store.All, now, s.DefaultReminderMinutes, s.AllDayReminderTime);
-        List<TodoItem> done = _showCompleted.IsChecked == true
-            ? _shell.Store.All.Where(t => t.Completed).OrderByDescending(t => t.CompletedUtc).ToList()
+        bool searching = _query.Length > 0;
+        var rows = TaskViews.Grouped(_shell.Store.All.Where(t => TaskViews.Matches(t, _query)), now, s.DefaultReminderMinutes, s.AllDayReminderTime);
+        List<TodoItem> done = _showDone.IsChecked == true || searching
+            ? _shell.Store.All.Where(t => t.Completed && TaskViews.Matches(t, _query)).OrderByDescending(t => t.CompletedUtc).ToList()
             : [];
 
         _list.Children.Clear();
         if (rows.Count == 0)
         {
-            TextBlock empty = Ui.Muted(done.Count > 0 ? "Nothing outstanding." : "Nothing outstanding. Add a task above, or press + New task.");
+            string message = searching ? (done.Count > 0 ? "Nothing outstanding matches." : $"Nothing matches “{_query}”.")
+                : done.Count > 0 ? "Nothing outstanding."
+                : "Nothing outstanding. Add a task above, or press + New task.";
+            TextBlock empty = Ui.Muted(message);
             empty.Margin = new Thickness(4, 12);
             _list.Children.Add(empty);
         }
 
-        TodoBucket? group = null;
-        foreach ((TodoItem item, TodoBucket bucket) in rows)
+        TaskGroup? group = null;
+        foreach ((TodoItem item, TaskGroup g, TodoBucket bucket) in rows)
         {
-            if (bucket != group)
+            if (g != group)
             {
-                group = bucket;
-                _list.Children.Add(Ui.BucketCaption(bucket, new Thickness(4, 14, 4, 4)));
+                group = g;
+                _list.Children.Add(Ui.GroupCaption(g, new Thickness(4, 14, 4, 4)));
             }
             _list.Children.Add(Row(item, bucket, today));
         }
@@ -161,9 +127,9 @@ internal sealed class TasksView : Panel
                 Orientation = Orientation.Horizontal,
                 Spacing = 6,
                 Margin = new Thickness(4, 18, 4, 4),
-                Children = { Ui.Icon(Icons.Done, 12, ThemeTokens.Success), Ui.Caption("Completed", new Thickness(0)) },
+                Children = { Ui.Icon(Icons.Done, 12, ThemeTokens.Success), Ui.Caption("Done", new Thickness(0)) },
             });
-            foreach (TodoItem item in done) _list.Children.Add(CompletedRow(item));
+            foreach (TodoItem item in done) _list.Children.Add(DoneRow(item));
         }
     }
 
@@ -178,7 +144,8 @@ internal sealed class TasksView : Panel
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(12, 0),
         };
-        var trailing = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        var trailing = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
+        if (Ui.WaitingBadge(item, today) is { } waiting) trailing.Children.Add(waiting);
         if (!string.IsNullOrWhiteSpace(item.Notes)) trailing.Children.Add(Ui.Icon(Icons.Notes, 13, ThemeTokens.TextFaint));
         if (item.ReminderMinutes is not null) trailing.Children.Add(Ui.Icon(Icons.Bell, 13, ThemeTokens.TextFaint));
         trailing.Children.Add(new TextBlock
@@ -191,10 +158,10 @@ internal sealed class TasksView : Panel
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Children = { check, title, trailing } };
         Grid.SetColumn(title, 1);
         Grid.SetColumn(trailing, 2);
-        return Clickable(grid, () => Open(item.Id), item.Id == _highlight);
+        return Clickable(grid, item.Id);
     }
 
-    private Border CompletedRow(TodoItem item)
+    private Border DoneRow(TodoItem item)
     {
         Button reopen = Ui.IconButton(Icons.Undo, "Reopen", () => _shell.Store.SetCompleted(item.Id, false), 14);
         Button delete = Ui.IconButton(Icons.Delete, "Delete", () => _shell.Store.Delete(item.Id), 14);
@@ -224,11 +191,12 @@ internal sealed class TasksView : Panel
         Grid.SetColumn(stamp, 2);
         Grid.SetColumn(reopen, 3);
         Grid.SetColumn(delete, 4);
-        return Clickable(grid, () => Open(item.Id), false);
+        return Clickable(grid, item.Id);
     }
 
-    private static Border Clickable(Control content, Action open, bool highlighted)
+    private Border Clickable(Control content, string id)
     {
+        bool highlighted = id == _highlight;
         var row = new Border
         {
             Padding = new Thickness(12, 9),
@@ -239,7 +207,7 @@ internal sealed class TasksView : Panel
         };
         row.PointerEntered += (_, _) => { if (!highlighted) row.Background = Ui.Brush(ThemeTokens.SurfaceRaisedHover); };
         row.PointerExited += (_, _) => { if (!highlighted) row.Background = Brushes.Transparent; };
-        row.PointerPressed += (_, e) => { if (e.GetCurrentPoint(row).Properties.IsLeftButtonPressed) open(); };
+        row.PointerPressed += (_, e) => { if (e.GetCurrentPoint(row).Properties.IsLeftButtonPressed) _open(id); };
         return row;
     }
 
@@ -261,9 +229,8 @@ internal sealed class TasksView : Panel
         if (text.Length == 0) return;
         DueParse parse = DueParser.Parse(text, DateTime.Now, CultureInfo.CurrentCulture);
         (string title, ParsedDue? due) = parse.Title.Length == 0 ? (text, null) : (parse.Title, parse.Due);
-        TodoItem item = _shell.Store.Add(title, due?.Date, due?.Time);
+        _highlight = _shell.Store.Add(title, due?.Date, due?.Time).Id; // Changed rebuilds with it highlighted
         _add.Text = "";
-        _highlight = item.Id; // the store change rebuilds the list with it highlighted
         Rebuild();
         _add.Focus(); // ready for the next one
     }

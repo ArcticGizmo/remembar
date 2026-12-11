@@ -148,8 +148,17 @@ tests/Remembar.Tests           xUnit over Core
    - the editor with per-item reminders, and completed history
    - the settings page, including hotkey rebinding and default reminders
 3. **M3 Strip:** built (0.3.0, 2026-12-11). the three-counter edge strip, the digest card, full-screen hiding, and placement.
-4. **M4 Kanban (proposed next):** a Kanban tab beside Tasks. Its shape is still to be agreed (see the open
-   questions in the conversation).
+4. **M4 Kanban:** built (0.5.0, 2026-12-11).
+   - **Board:** To do / Doing / Done columns, with due dates on the cards. The columns are fixed for now and
+     may become editable later.
+   - **Done is completed:** `TodoItem.Stage` and `Completed` are kept in step by the store. The UI says "done"
+     throughout.
+   - **The Done column** shows the last 2 days, newest first, so a slip can be dragged back. Older done tasks
+     leave the board but stay findable by **search** (title bar, Ctrl+F: title, notes, who it's waiting on).
+   - **"Waiting on…"** is a flag, not a column: who or what, since when, and a follow-up date. A follow-up
+     reminder fires on that date, with "Nudged, wait again" (+`FollowUpDays`, default 2) and "Stop waiting".
+     The start-up summary counts follow-ups due.
+   - **The Tasks list and quick add** show a Doing group first. The strip is unchanged.
 5. **M5 CLI and distribution:**
    - **CLI:** `remembar.com` with `add` / `list` / `done` / `snooze` / `watch --json` (NDJSON: a snapshot,
      then one line per change). The CLI talks to the tray over a named pipe and the tray stays the single

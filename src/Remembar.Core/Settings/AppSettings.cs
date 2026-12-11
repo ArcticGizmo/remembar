@@ -16,6 +16,10 @@ public sealed class AppSettings
     /// <summary>The time of day an all-day item's reminders count back from (and its "due point").</summary>
     public TimeOnly AllDayReminderTime { get; set; } = new(9, 0);
 
+    /// <summary>When a task is flagged "waiting on…", how many days ahead its follow-up defaults to (and how far
+    /// "Nudged, wait again" pushes it).</summary>
+    public int FollowUpDays { get; set; } = 2;
+
     /// <summary>The global chord that opens the quick-add palette.</summary>
     public HotkeyChord QuickAddHotkey { get; set; } = HotkeyChord.DefaultQuickAdd;
 

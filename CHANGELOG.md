@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.0
+
+- **Kanban.** A Kanban tab beside Tasks, with To do, Doing and Done.
+  - Drag cards between columns, or right-click a card to move, edit or delete it. Add a task at the foot of
+    To do or Doing.
+  - Done is the same as done everywhere else. A done card stays in the Done column for two days so you can drag
+    it back, then leaves the board.
+- **Waiting on someone.** Flag a task as waiting on a person or a thing, with a follow-up date (2 days out by
+  default; change that in Settings).
+  - On the day, a follow-up reminder arrives. **Nudged, wait again** pushes the next one out; **Stop waiting**
+    clears the flag.
+  - Waiting tasks carry a badge in the list and on the board, and the start-up summary counts follow-ups due.
+- **Search** (Ctrl+F) in the title bar filters the list and the board by title, notes and who a task is waiting on,
+  and finds done tasks however long ago they were done.
+- **Doing** comes first in the Tasks list and in quick add, and a task's editor has a To do / Doing / Done switch.
+- "Completed" is now "done" everywhere.
+
 ## 0.4.0
 
 - **A new window layout.** A slim title bar holds the tabs (Tasks, with Kanban to come), **+ New task** and the

@@ -33,7 +33,8 @@ internal sealed class DueField : StackPanel
     private TimeOnly? _time;
     private string _shown = "";
 
-    public DueField(DateOnly? date, TimeOnly? time, TimeOnly allDayTime, Action<DateOnly?, TimeOnly?> changed)
+    public DueField(DateOnly? date, TimeOnly? time, TimeOnly allDayTime, Action<DateOnly?, TimeOnly?> changed,
+                    string placeholder = "No due date. Type “tomorrow 3pm”, “next friday”, “14 dec”…")
     {
         _date = date;
         _time = date is null ? null : time;
@@ -44,7 +45,7 @@ internal sealed class DueField : StackPanel
         Button pick = Ui.IconButton(Icons.ComingUp, "Pick a date", OpenPicker, 15);
         _box = new TextBox
         {
-            PlaceholderText = "No due date. Type “tomorrow 3pm”, “next friday”, “14 dec”…",
+            PlaceholderText = placeholder,
             BorderThickness = new Thickness(0),
             Background = Brushes.Transparent,
             VerticalContentAlignment = VerticalAlignment.Center,

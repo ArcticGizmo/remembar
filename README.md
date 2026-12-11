@@ -8,7 +8,10 @@
   the due date is read as you type.
 - **Reminders** arrive as Windows notifications, a day ahead by default, with Done and Snooze buttons.
 - **On start-up** you get a one-line digest of what's overdue, due today and coming up.
-- **The strip** (coming soon): a narrow bar on the screen edge counting overdue, upcoming and other.
+- **Kanban:** To do, Doing, Done. Drag cards between columns. Done tasks stay on the board for two days, then
+  search finds them.
+- **Waiting on someone?** Flag the task, and you're reminded to follow up when it's time.
+- **The strip**: a narrow bar on the screen edge counting overdue, upcoming and other.
 
 Windows 10/11, x64 and ARM64. See `docs/plan.md` for the design and roadmap.
 

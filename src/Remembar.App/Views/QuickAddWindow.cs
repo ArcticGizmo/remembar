@@ -49,7 +49,7 @@ internal sealed class QuickAddWindow : Window
     private ParsedDue? _overrideDue;
     private bool _flyoutOpen;
 
-    private List<(TodoItem Item, TodoBucket Bucket)> _rows = [];
+    private List<(TodoItem Item, TaskGroup Group, TodoBucket Bucket)> _rows = [];
     private readonly List<Border> _rowViews = [];
     private int _selected = -1;
     private string? _justAdded;
@@ -344,7 +344,7 @@ internal sealed class QuickAddWindow : Window
         DateOnly today = DateOnly.FromDateTime(now);
         string? selectedId = _selected >= 0 && _selected < _rows.Count ? _rows[_selected].Item.Id : null;
 
-        _rows = TodoBuckets.Ordered(_shell.Store.All, now, s.DefaultReminderMinutes, s.AllDayReminderTime);
+        _rows = TaskViews.Grouped(_shell.Store.All, now, s.DefaultReminderMinutes, s.AllDayReminderTime);
         _list.Children.Clear();
         _rowViews.Clear();
 
@@ -358,14 +358,14 @@ internal sealed class QuickAddWindow : Window
             });
         }
 
-        TodoBucket? group = null;
+        TaskGroup? group = null;
         for (int i = 0; i < _rows.Count; i++)
         {
-            (TodoItem item, TodoBucket bucket) = _rows[i];
-            if (bucket != group)
+            (TodoItem item, TaskGroup g, TodoBucket bucket) = _rows[i];
+            if (g != group)
             {
-                group = bucket;
-                _list.Children.Add(Ui.BucketCaption(bucket, new Thickness(16, i == 0 ? 6 : 12, 16, 4)));
+                group = g;
+                _list.Children.Add(Ui.GroupCaption(g, new Thickness(16, i == 0 ? 6 : 12, 16, 4)));
             }
             Border row = BuildRow(item, bucket, i, today);
             _rowViews.Add(row);

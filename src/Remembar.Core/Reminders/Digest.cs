@@ -14,7 +14,10 @@ public sealed class Digest
     public required IReadOnlyList<TodoItem> DueToday { get; init; }
     public required IReadOnlyList<TodoItem> ComingUp { get; init; }
 
-    public bool IsEmpty => Overdue.Count == 0 && DueToday.Count == 0 && ComingUp.Count == 0;
+    /// <summary>Tasks waiting on someone whose follow-up date has arrived.</summary>
+    public IReadOnlyList<TodoItem> FollowUps { get; init; } = [];
+
+    public bool IsEmpty => Overdue.Count == 0 && DueToday.Count == 0 && ComingUp.Count == 0 && FollowUps.Count == 0;
 
     /// <summary>"2 overdue · 3 due today · 1 coming up", omitting empty parts.</summary>
     public string Headline
@@ -25,6 +28,7 @@ public sealed class Digest
             if (Overdue.Count > 0) parts.Add($"{Overdue.Count} overdue");
             if (DueToday.Count > 0) parts.Add($"{DueToday.Count} due today");
             if (ComingUp.Count > 0) parts.Add($"{ComingUp.Count} coming up");
+            if (FollowUps.Count > 0) parts.Add($"{FollowUps.Count} to follow up");
             return parts.Count == 0 ? "Nothing due" : string.Join(" · ", parts);
         }
     }
@@ -33,10 +37,11 @@ public sealed class Digest
     public IReadOnlyList<string> Lines(DateTime nowLocal, CultureInfo culture, int max = 3)
     {
         DateOnly today = DateOnly.FromDateTime(nowLocal);
-        var all = Overdue.Concat(DueToday).Concat(ComingUp).ToList();
-        var lines = all.Take(max)
+        var all = Overdue.Concat(DueToday).Concat(ComingUp)
             .Select(t => $"{t.Title} ({DueFormat.Due(t, today, culture)})")
+            .Concat(FollowUps.Select(t => $"Follow up: {t.Title}" + (t.Waiting is { On.Length: > 0 } w ? $" ({w.On})" : "")))
             .ToList();
+        var lines = all.Take(max).ToList();
         if (all.Count > max) lines[^1] += $"  +{all.Count - max} more";
         return lines;
     }
@@ -54,6 +59,7 @@ public sealed class Digest
             else if (bucket == TodoBucket.Upcoming)
                 (item.DueDate == today ? dueToday : comingUp).Add(item);
         }
-        return new Digest { Overdue = overdue, DueToday = dueToday, ComingUp = comingUp };
+        var followUps = items.Where(t => TaskViews.FollowUpDue(t, today)).ToList();
+        return new Digest { Overdue = overdue, DueToday = dueToday, ComingUp = comingUp, FollowUps = followUps };
     }
 }

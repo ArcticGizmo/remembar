@@ -28,6 +28,8 @@ internal sealed class ItemEditor : Border
     private readonly bool _draft;
     private readonly Action _back;
     private readonly TextBox _title;
+    private readonly ContentControl _header = new();
+    private readonly StackPanel _stage = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
 
     /// <summary>Edits <paramref name="item"/>, or (null) a new task that's created when you press Create.</summary>
     public ItemEditor(IAppShell shell, TodoItem? item, Action back)
@@ -75,10 +77,14 @@ internal sealed class ItemEditor : Border
             HorizontalAlignment = HorizontalAlignment.Stretch,
             Children =
             {
-                Header(),
+                _header,
                 _title,
+                Ui.Caption("Status"),
+                _stage,
                 Ui.Caption("Due"),
                 due,
+                Ui.Caption("Waiting"),
+                Waiting(),
                 Ui.Caption("Reminders"),
                 Reminders(),
                 Snooze(),
@@ -92,6 +98,8 @@ internal sealed class ItemEditor : Border
             Content = body,
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
         };
+        _header.Content = Header();
+        PaintStage();
         AttachedToVisualTree += (_, _) => { if (_draft) _title.Focus(); };
     }
 
@@ -146,6 +154,93 @@ internal sealed class ItemEditor : Border
     {
         if (!_draft) CommitTitle();
         _back();
+    }
+
+    // ── Status: To do / Doing / Done ──────────────────────────────────────────────────────────────────────
+
+    private void PaintStage()
+    {
+        _stage.Children.Clear();
+        foreach ((TaskStage stage, string label, string icon) in (ReadOnlySpan<(TaskStage, string, string)>)
+                 [(TaskStage.Todo, "To do", Icons.Later), (TaskStage.Doing, "Doing", Icons.Doing), (TaskStage.Done, "Done", Icons.Done)])
+        {
+            bool on = _item.Stage == stage;
+            var button = new Button
+            {
+                Padding = new Thickness(12, 5),
+                Background = on ? Ui.Brush(ThemeTokens.AccentMuted) : Brushes.Transparent,
+                BorderThickness = new Thickness(1),
+                BorderBrush = Ui.Brush(on ? ThemeTokens.Accent : ThemeTokens.Border),
+                Cursor = new Cursor(StandardCursorType.Hand),
+                IsEnabled = !(_draft && stage == TaskStage.Done), // a new task can't start out done
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 6,
+                    Children =
+                    {
+                        Ui.Icon(icon, 13, on ? ThemeTokens.Accent : ThemeTokens.TextMuted),
+                        new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center },
+                    },
+                },
+            };
+            TaskStage target = stage;
+            button.Click += (_, _) => MoveTo(target);
+            _stage.Children.Add(button);
+        }
+    }
+
+    private void MoveTo(TaskStage stage)
+    {
+        if (stage == _item.Stage) return;
+        if (_draft) _item.Stage = stage;
+        else
+        {
+            _shell.Store.SetStage(_item.Id, stage);
+            if (stage == TaskStage.Done) _shell.ItemGone(_item.Id);
+            _header.Content = Header(); // Mark done ⇄ Reopen
+        }
+        PaintStage();
+    }
+
+    // ── Waiting on someone: a flag, not a stage ───────────────────────────────────────────────────────────
+
+    private Control Waiting()
+    {
+        var flag = new CheckBox { Content = "Waiting on someone (I'll need to follow up)", IsChecked = _item.Waiting is not null };
+        var details = new StackPanel { Spacing = 8, Margin = new Thickness(28, 4, 0, 0) };
+
+        void Build()
+        {
+            details.Children.Clear();
+            details.IsVisible = _item.Waiting is not null;
+            if (_item.Waiting is not { } w) return;
+
+            var on = new TextBox { Text = w.On, PlaceholderText = "Who or what? e.g. Sam, the client, a quote", Width = 420, HorizontalAlignment = HorizontalAlignment.Left };
+            on.LostFocus += (_, _) => Save(t => { if (t.Waiting is not null) t.Waiting.On = (on.Text ?? "").Trim(); });
+            var followUp = new DueField(w.FollowUpDate, w.FollowUpTime, _shell.Settings.AllDayReminderTime,
+                (d, time) => Save(t => { if (t.Waiting is null) return; t.Waiting.FollowUpDate = d; t.Waiting.FollowUpTime = time; }),
+                "No follow-up. Type “in 3 days”, “monday”…");
+            details.Children.Add(on);
+            details.Children.Add(new StackPanel
+            {
+                Spacing = 4,
+                Children = { Ui.Muted("Follow up", 11.5), followUp },
+            });
+            details.Children.Add(Ui.Muted($"Waiting since {Stamp(w.SinceUtc)}. A reminder to follow up arrives on the day; “Nudged, wait again” on it pushes the next one {_shell.Settings.FollowUpDays} days out.", 11.5));
+        }
+
+        flag.IsCheckedChanged += (_, _) =>
+        {
+            bool waiting = flag.IsChecked == true;
+            if (waiting == (_item.Waiting is not null)) return;
+            Save(t => t.Waiting = waiting
+                ? new WaitingInfo { SinceUtc = DateTime.UtcNow, FollowUpDate = DateOnly.FromDateTime(DateTime.Now).AddDays(Math.Max(1, _shell.Settings.FollowUpDays)) }
+                : null);
+            Build();
+        };
+        Build();
+        return new StackPanel { Spacing = 4, Children = { flag, details } };
     }
 
     // ── Reminders: the list in force, always ──────────────────────────────────────────────────────────────
@@ -243,7 +338,12 @@ internal sealed class ItemEditor : Border
         string title = (_title.Text ?? "").Trim();
         if (title.Length == 0) { _title.Focus(); return; }
         TodoItem created = _shell.Store.Add(title, _item.DueDate, _item.DueTime, _item.Notes);
-        if (_item.ReminderMinutes is { } custom) _shell.Store.Update(created.Id, t => t.ReminderMinutes = custom);
+        _shell.Store.Update(created.Id, t =>
+        {
+            t.ReminderMinutes = _item.ReminderMinutes;
+            t.Stage = _item.Stage;
+            t.Waiting = _item.Waiting;
+        });
         _back();
     }
 

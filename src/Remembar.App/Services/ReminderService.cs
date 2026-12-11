@@ -64,6 +64,16 @@ internal sealed class ReminderService : IDisposable
         _notifier?.ShowInfo(digest.Headline, body, NotificationActions.Open, DigestTag);
     }
 
+    // "Waiting on Sam since Tue 8 Dec", or just "Waiting since …" when nobody was named.
+    private static string FollowUpBody(TodoItem item)
+    {
+        WaitingInfo? w = item.Waiting;
+        if (w is null) return "Time to follow up";
+        string when = DueFormat.Day(DateOnly.FromDateTime(w.SinceUtc.ToLocalTime()), DateOnly.FromDateTime(DateTime.Now), CultureInfo.CurrentCulture);
+        if (when is "Today" or "Yesterday") when = when.ToLowerInvariant();
+        return w.On.Length > 0 ? $"Waiting on {w.On} since {when}" : $"Waiting since {when}";
+    }
+
     private void Fire()
     {
         if (_firing) return;
@@ -74,8 +84,9 @@ internal sealed class ReminderService : IDisposable
             DateTime now = DateTime.Now;
             ReminderPass pass = ReminderPlanner.Due(_store.All, now, DateTime.UtcNow, s.DefaultReminderMinutes, s.AllDayReminderTime);
             foreach (DueReminder due in pass.Show)
-                _notifier?.ShowReminder(new ReminderNotice(due.Item.Id, due.Item.Title,
-                    DueFormat.ReminderBody(due.Item, now, CultureInfo.CurrentCulture)));
+                _notifier?.ShowReminder(due.Kind == ReminderKind.FollowUp
+                    ? new ReminderNotice(due.Item.Id, $"Follow up: {due.Item.Title}", FollowUpBody(due.Item), IsFollowUp: true)
+                    : new ReminderNotice(due.Item.Id, due.Item.Title, DueFormat.ReminderBody(due.Item, now, CultureInfo.CurrentCulture)));
             if (pass.Record.Count > 0) _store.MarkFired(pass.Record);
         }
         catch (Exception ex) { Diagnostics.Swallowed(ex, "ReminderService.Fire"); }

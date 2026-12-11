@@ -34,26 +34,40 @@ internal sealed class WindowsToastNotifier : INotifier
     {
         try
         {
-            var snooze = new ToastSelectionBox(SnoozeInput) { DefaultSelectionBoxItemId = SnoozeChoices.All[0].Id };
-            foreach ((string id, string label) in SnoozeChoices.All)
-                snooze.Items.Add(new ToastSelectionBoxItem(id, label));
-
-            new ToastContentBuilder()
+            var toast = new ToastContentBuilder()
                 .AddArgument("action", NotificationActions.Open)
                 .AddArgument("id", notice.TodoId)
                 .AddText(notice.Title)
-                .AddText(notice.Body)
-                .AddToastInput(snooze)
-                .AddButton(new ToastButton().SetContent("Done")
-                    .AddArgument("action", NotificationActions.Complete).AddArgument("id", notice.TodoId))
-                .AddButton(new ToastButton().SetContent("Snooze")
-                    .AddArgument("action", NotificationActions.Snooze).AddArgument("id", notice.TodoId))
-                // Stays in view until acted on (like a calendar reminder) rather than sliding away after 5s.
-                .SetToastScenario(ToastScenario.Reminder)
-                .Show(t => { t.Tag = notice.TodoId; t.Group = ReminderGroup; });
+                .AddText(notice.Body);
+
+            if (notice.IsFollowUp)
+            {
+                toast.AddButton(new ToastButton().SetContent("Nudged, wait again")
+                        .AddArgument("action", NotificationActions.Nudged).AddArgument("id", notice.TodoId))
+                    .AddButton(new ToastButton().SetContent("Stop waiting")
+                        .AddArgument("action", NotificationActions.StopWaiting).AddArgument("id", notice.TodoId));
+            }
+            else
+            {
+                var snooze = new ToastSelectionBox(SnoozeInput) { DefaultSelectionBoxItemId = SnoozeChoices.All[0].Id };
+                foreach ((string id, string label) in SnoozeChoices.All)
+                    snooze.Items.Add(new ToastSelectionBoxItem(id, label));
+                toast.AddToastInput(snooze)
+                    .AddButton(new ToastButton().SetContent("Done")
+                        .AddArgument("action", NotificationActions.Complete).AddArgument("id", notice.TodoId))
+                    .AddButton(new ToastButton().SetContent("Snooze")
+                        .AddArgument("action", NotificationActions.Snooze).AddArgument("id", notice.TodoId));
+            }
+
+            // Stays in view until acted on (like a calendar reminder) rather than sliding away after 5s. A follow-up
+            // gets its own tag, so it sits beside the task's due reminder rather than replacing it.
+            toast.SetToastScenario(ToastScenario.Reminder)
+                 .Show(t => { t.Tag = notice.IsFollowUp ? FollowUpTag(notice.TodoId) : notice.TodoId; t.Group = ReminderGroup; });
         }
         catch (Exception ex) { Diagnostics.Swallowed(ex, "WindowsToastNotifier.ShowReminder"); }
     }
+
+    private static string FollowUpTag(string todoId) => todoId + "-f"; // ids are 32 chars; tags may be 64
 
     public void ShowInfo(string title, string body, string? action = null, string? tag = null)
     {
@@ -70,7 +84,11 @@ internal sealed class WindowsToastNotifier : INotifier
 
     public void RemoveReminder(string todoId)
     {
-        try { ToastNotificationManagerCompat.History.Remove(todoId, ReminderGroup); }
+        try
+        {
+            ToastNotificationManagerCompat.History.Remove(todoId, ReminderGroup);
+            ToastNotificationManagerCompat.History.Remove(FollowUpTag(todoId), ReminderGroup);
+        }
         catch (Exception ex) { Diagnostics.Swallowed(ex, "WindowsToastNotifier.RemoveReminder"); }
     }
 

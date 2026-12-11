@@ -54,10 +54,18 @@ public static class NotificationActions
     public const string Open = "open";
     public const string Complete = "complete";
     public const string Snooze = "snooze";
+
+    /// <summary>A follow-up's "Nudged, wait again": restart the wait and push the follow-up out.</summary>
+    public const string Nudged = "nudged";
+
+    /// <summary>A follow-up's "Stop waiting": clear the waiting flag.</summary>
+    public const string StopWaiting = "stop-waiting";
 }
 
 /// <summary>A reminder notification for one item.</summary>
-public sealed record ReminderNotice(string TodoId, string Title, string Body);
+/// <param name="IsFollowUp">A follow-up on a task that's waiting on someone (different buttons, its own slot, so it
+/// doesn't replace the task's due reminder).</param>
+public sealed record ReminderNotice(string TodoId, string Title, string Body, bool IsFollowUp = false);
 
 /// <summary>
 /// Raises OS notifications (the Windows Action Center). Best-effort by contract: a notification the OS drops

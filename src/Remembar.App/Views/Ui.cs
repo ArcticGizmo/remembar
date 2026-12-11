@@ -100,10 +100,52 @@ internal static class Ui
         _ => (Icons.Later, "Later", ThemeTokens.TextMuted),
     };
 
-    /// <summary>A bucket heading: its icon in its colour, then the caption ("⏰ OVERDUE").</summary>
-    public static Control BucketCaption(Remembar.Todos.TodoBucket bucket, Thickness margin)
+    /// <summary>A list group's icon, label and colour: Doing, then the three buckets.</summary>
+    public static (string Icon, string Label, string Token) Group(Remembar.Todos.TaskGroup group) => group switch
     {
-        (string icon, string label, string token) = Bucket(bucket);
+        Remembar.Todos.TaskGroup.Doing => (Icons.Doing, "Doing", ThemeTokens.Info),
+        Remembar.Todos.TaskGroup.Overdue => Bucket(Remembar.Todos.TodoBucket.Overdue),
+        Remembar.Todos.TaskGroup.Upcoming => Bucket(Remembar.Todos.TodoBucket.Upcoming),
+        _ => Bucket(Remembar.Todos.TodoBucket.Other),
+    };
+
+    /// <summary>A bucket heading: its icon in its colour, then the caption ("⏰ OVERDUE").</summary>
+    public static Control BucketCaption(Remembar.Todos.TodoBucket bucket, Thickness margin) => IconCaption(Bucket(bucket), margin);
+
+    /// <summary>A list-group heading (Doing, Overdue, Coming up, Later).</summary>
+    public static Control GroupCaption(Remembar.Todos.TaskGroup group, Thickness margin) => IconCaption(Group(group), margin);
+
+    /// <summary>"⏳ Sam · follow up Fri": the waiting badge on list rows and board cards. Amber once the follow-up
+    /// is due. Null when the task isn't waiting.</summary>
+    public static Control? WaitingBadge(Remembar.Todos.TodoItem item, DateOnly today)
+    {
+        if (item.Waiting is not { } w) return null;
+        bool due = Remembar.Todos.TaskViews.FollowUpDue(item, today);
+        string text = w.On.Length > 0 ? w.On : "Waiting";
+        if (w.FollowUpDate is { } d)
+        {
+            string day = Remembar.Parsing.DueFormat.Day(d, today, System.Globalization.CultureInfo.CurrentCulture);
+            text += due ? " · follow up now" : $" · follow up {(day is "Today" or "Tomorrow" ? day.ToLowerInvariant() : day)}";
+        }
+        string token = due ? ThemeTokens.Warning : ThemeTokens.TextMuted;
+        var badge = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 4,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                Icon(Icons.Waiting, 12, token),
+                new TextBlock { Text = text, FontSize = 12, Foreground = Brush(token), VerticalAlignment = VerticalAlignment.Center },
+            },
+        };
+        ToolTip.SetTip(badge, w.On.Length > 0 ? $"Waiting on {w.On}" : "Waiting on someone");
+        return badge;
+    }
+
+    private static Control IconCaption((string Icon, string Label, string Token) look, Thickness margin)
+    {
+        (string icon, string label, string token) = look;
         TextBlock caption = Caption(label, new Thickness(0));
         caption.VerticalAlignment = VerticalAlignment.Center;
         return new StackPanel
@@ -155,6 +197,9 @@ internal static class Icons
     public const string Later = "M19 3H4.99c-1.11 0-1.98.89-1.98 2L3 19c0 1.1.88 2 1.99 2H19c1.1 0 2-.9 2-2V5c0-1.11-.9-2-2-2zm0 12h-4c0 1.66-1.35 3-3 3s-3-1.35-3-3H4.99V5H19v10z";
 
     public const string Edit = "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z";
+    public const string Doing = "M10 16.5l6-4.5-6-4.5v9zM12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z";
+    public const string Waiting = "M6 2v6h.01L6 8.01 10 12l-4 4 .01.01H6V22h12v-5.99h-.01L18 16l-4-4 4-3.99-.01-.01H18V2H6zm10 14.5V20H8v-3.5l4-4 4 4zm-4-5l-4-4V4h8v3.5l-4 4z";
+    public const string Search = "M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z";
     public const string Back = "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z";
     public const string Notes = "M3 18h12v-2H3v2zM3 6v2h18V6H3zm0 7h18v-2H3v2z";
     public const string Undo = "M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z";

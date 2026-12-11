@@ -52,6 +52,22 @@ internal sealed class SettingsPage : ScrollViewer
             shell.SaveSettings();
         };
 
+        var followUp = new NumericUpDown
+        {
+            Value = s.FollowUpDays,
+            Minimum = 1,
+            Maximum = 60,
+            Increment = 1,
+            FormatString = "0",
+            Width = 120,
+        };
+        followUp.ValueChanged += (_, _) =>
+        {
+            if (followUp.Value is not { } v) return;
+            s.FollowUpDays = (int)v;
+            shell.SaveSettings();
+        };
+
         // Start-up
         var login = new CheckBox { Content = "Start Remembar when I sign in to Windows", IsChecked = shell.Startup.IsEnabled };
         var loginNote = Ui.Muted("Only an installed copy can start with Windows.", 11.5);
@@ -117,6 +133,8 @@ internal sealed class SettingsPage : ScrollViewer
                 defaults,
                 Row("All-day items remind at", allDay),
                 Ui.Muted("An all-day task counts its reminders back from this time on its due date, so “1 day before” fires at this time the day before.", 11.5),
+                Row("Follow up after (days)", followUp),
+                Ui.Muted("When you mark a task as waiting on someone, its follow-up reminder defaults to this many days out, and “Nudged, wait again” pushes it this far again.", 11.5),
                 Ui.Caption("Strip"),
                 strip,
                 Ui.Muted("Counts what's overdue, coming up and later. Click it to add, drag it to another edge or monitor, right-click for more. It shows on every virtual desktop and steps aside while a full-screen app is in front.", 11.5),
