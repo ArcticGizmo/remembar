@@ -183,6 +183,13 @@ tests/Remembar.Tests           xUnit over Core
    - a collapsible overlay section, `OverlaySection.Remembar`, separate from perch's own Todo strip
    - actions go through `remembar <verb> --json`
    - it's off by default, and nothing is located or spawned while it's off
+   - **one edge surface:** while the integration is on and perch's sidebar shows Remembar's counts, Remembar's own
+     strip hides itself (two always-on bars on one edge is one too many), and comes back when it's turned off
+   - **one to-do list:** perch's built-in to-dos step aside for Remembar's tasks, with a one-time import of perch's
+     list (see `docs/claude-sessions-plan.md`, "Should Remembar replace perch's to-do feature?")
+   - **stay separate apps** (decided 2026-12-11): Remembar is a general task app that must stay small and dependable,
+     and the family joins apps through CLIs and `watch --json`. Revisit merging only if, after M6, neither is ever run
+     without the other
 
 ## Not doing (v1)
 
