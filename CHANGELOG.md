@@ -42,5 +42,6 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Updates itself: an hourly look for a new version, "Check for updates" in the tray, and Update now in Settings → About
 - An x64 copy on an ARM64 PC offers to switch to the native build (same tasks, less emulation)
 - Settings → About says what you're running: architecture, install type and update channel
+- Icons drawn big and shrunk down, so the small ones stay crisp in the taskbar, Explorer and the tray
 
 ---

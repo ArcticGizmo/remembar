@@ -1,14 +1,21 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
 using Svg;
 
 // Generates every raster icon asset from the single source-of-truth SVG (remembar.svg).
 //
 //   src/Remembar.App/Assets/icon.png   256x256 PNG — window icons and the in-app logo
 //   src/Remembar.App/Assets/icon.ico   multi-resolution ICO (16..256) — windows, taskbar + the .exe ApplicationIcon
-//   src/Remembar.App/Assets/tray.png   32x32 PNG — the tray icon (see docs/tray-icon-blur.md)
+//   src/Remembar.App/Assets/tray.png   32x32 PNG — the tray icon
 //   landing-icon.png                   512x512 PNG — the README header logo
+//
+// Every size is scaled down from one large render of the SVG (MasterSize), never drawn from the SVG at
+// a small size: the SVG renderer's anti-aliasing at 16-32 px leaves ragged, uneven edges, while a
+// high-quality downscale of a big render averages them out. The ICO's frames below 256 px are 32bpp BMP
+// (ported from shrike): Win32 icon loading and the .exe's embedded <ApplicationIcon> mishandle
+// PNG-compressed small frames, which then show low-res or wrong in the taskbar and Explorer.
 //
 // Re-run after editing remembar.svg:  dotnet run --project tools/IconGen
 // (or tools/gen-icons.ps1, which also restores packages.)
@@ -49,14 +56,19 @@ Console.WriteLine($"Fit: content {fit.Box.Width:0.0}x{fit.Box.Height:0.0} croppe
 // The .ico ships a true frame at each of these sizes so windows and the taskbar can pick an exact match.
 int[] icoSizes = { 16, 24, 32, 48, 64, 128, 256 };
 
+// Big enough that every output is a reduction (the largest is the 512 px landing icon).
+const int MasterSize = 1024;
+using Bitmap master = Render(doc, fit, MasterSize);
+
 string assetsDir = Path.Combine(repoRoot, "src", "Remembar.App", "Assets");
 Directory.CreateDirectory(assetsDir);
-WritePng(doc, fit, Path.Combine(assetsDir, "icon.png"), 256);
-// Avalonia's tray picks the nearest .ico frame without resizing it, so at 125 % and 175 % Explorer would
-// stretch a 16 or 24 px frame. A single 32 px PNG is only ever shrunk, which stays crisp up to 200 %.
-WritePng(doc, fit, Path.Combine(assetsDir, "tray.png"), 32);
-WritePng(doc, fit, Path.Combine(repoRoot, "landing-icon.png"), 512);
-WriteIco(doc, fit, Path.Combine(assetsDir, "icon.ico"), icoSizes);
+WritePng(master, Path.Combine(assetsDir, "icon.png"), 256);
+// The tray is a PNG, never an .ico frame: Avalonia's tray picks the nearest .ico frame without resizing it,
+// so at 125 % and 175 % Explorer would stretch a 16 or 24 px frame. A single 32 px PNG is only ever shrunk,
+// which stays crisp up to 200 %.
+WritePng(master, Path.Combine(assetsDir, "tray.png"), 32);
+WritePng(master, Path.Combine(repoRoot, "landing-icon.png"), 512);
+WriteIco(master, Path.Combine(assetsDir, "icon.ico"), icoSizes);
 
 Console.WriteLine("Done.");
 return 0;
@@ -81,23 +93,50 @@ static Bitmap Render(SvgDocument doc, Fit fit, int size)
     return bmp;
 }
 
-static void WritePng(SvgDocument doc, Fit fit, string path, int size)
+// A high-quality reduction of the master render to size x size. TileFlipXY stops the bicubic filter from
+// sampling transparent black past the edges, which would darken a border pixel.
+static Bitmap Downscale(Bitmap master, int size)
 {
-    using var bmp = Render(doc, fit, size);
+    var bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb);
+    bmp.SetResolution(96, 96);
+    using var g = Graphics.FromImage(bmp);
+    g.CompositingMode = CompositingMode.SourceCopy;
+    g.CompositingQuality = CompositingQuality.HighQuality;
+    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+    g.SmoothingMode = SmoothingMode.HighQuality;
+    using var attrs = new ImageAttributes();
+    attrs.SetWrapMode(WrapMode.TileFlipXY);
+    g.DrawImage(master, new Rectangle(0, 0, size, size), 0, 0, master.Width, master.Height, GraphicsUnit.Pixel, attrs);
+    return bmp;
+}
+
+static void WritePng(Bitmap master, string path, int size)
+{
+    using var bmp = Downscale(master, size);
     bmp.Save(path, ImageFormat.Png);
     Console.WriteLine($"  {Path.GetFileName(path)}  {size}x{size}");
 }
 
-// Writes a Vista+ ICO whose frames are PNG-compressed (keeps the file small and supports 256px).
-static void WriteIco(SvgDocument doc, Fit fit, string path, int[] sizes)
+// Writes an ICO with uncompressed 32bpp BMP (DIB) frames below 256 px and a PNG frame at 256 (ported from
+// shrike). Small frames must be BMP: Win32 icon loading and the .NET <ApplicationIcon> PE embedding
+// mishandle PNG-compressed small frames, which then render low-res in the taskbar and Explorer.
+static void WriteIco(Bitmap master, string path, int[] sizes)
 {
     var frames = new List<byte[]>();
     foreach (var size in sizes)
     {
-        using var bmp = Render(doc, fit, size);
-        using var ms = new MemoryStream();
-        bmp.Save(ms, ImageFormat.Png);
-        frames.Add(ms.ToArray());
+        using var bmp = Downscale(master, size);
+        if (size >= 256)
+        {
+            using var ms = new MemoryStream();
+            bmp.Save(ms, ImageFormat.Png); // a 256 px BMP frame would be 256 KB on its own
+            frames.Add(ms.ToArray());
+        }
+        else
+        {
+            frames.Add(BuildBmpFrame(bmp, size));
+        }
     }
 
     using var fs = File.Create(path);
@@ -127,7 +166,38 @@ static void WriteIco(SvgDocument doc, Fit fit, string path, int[] sizes)
     foreach (var frame in frames)
         w.Write(frame);
 
-    Console.WriteLine($"  {Path.GetFileName(path)}  [{string.Join(", ", sizes)}]");
+    Console.WriteLine($"  {Path.GetFileName(path)}  [{string.Join(", ", sizes)}]  (BMP < 256, PNG 256)");
+}
+
+// A 32bpp BGRA DIB frame for an ICO: a BITMAPINFOHEADER with doubled height (colour rows plus mask rows),
+// bottom-up colour rows, then a zeroed 1bpp AND mask (transparency comes from the alpha channel).
+static byte[] BuildBmpFrame(Bitmap bmp, int size)
+{
+    var locked = bmp.LockBits(new Rectangle(0, 0, size, size), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+    int stride = locked.Stride;
+    var pixels = new byte[stride * size];
+    Marshal.Copy(locked.Scan0, pixels, 0, pixels.Length);
+    bmp.UnlockBits(locked);
+
+    using var ms = new MemoryStream();
+    using var w = new BinaryWriter(ms);
+    w.Write(40);          // biSize
+    w.Write(size);        // biWidth
+    w.Write(size * 2);    // biHeight (colour rows + mask rows)
+    w.Write((ushort)1);   // biPlanes
+    w.Write((ushort)32);  // biBitCount
+    w.Write(0);           // biCompression = BI_RGB
+    w.Write(0);           // biSizeImage
+    w.Write(0); w.Write(0); w.Write(0); w.Write(0); // x/y pels-per-metre, clrUsed, clrImportant
+
+    for (int y = size - 1; y >= 0; y--) // bottom-up; Format32bppArgb rows are already BGRA
+        w.Write(pixels, y * stride, size * 4);
+
+    var maskRow = new byte[((size + 31) / 32) * 4]; // 1bpp AND mask, rows padded to 4 bytes, all zero
+    for (int y = 0; y < size; y++)
+        w.Write(maskRow, 0, maskRow.Length);
+
+    return ms.ToArray();
 }
 
 // Walks up from the tool's binary location to the directory that holds remembar.svg.
