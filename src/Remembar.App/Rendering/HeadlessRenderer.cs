@@ -121,12 +121,18 @@ internal static class HeadlessRenderer
         Capture(strip, outDir, "strip_nothing_pressing.png");
         strip.Close();
 
-        // The drag preview: the outline where the strip will land, flat on the top edge and upright on the right.
-        var ghost = StripGhost.Outline();
-        ghost.Place(new Remembar.Strip.ScreenRect(0, 0, (int)StripWindow.LongDip(Remembar.Strip.StripEdge.Top), (int)StripWindow.ShortDip), 1.0, Remembar.Strip.StripEdge.Top);
+        // The drag preview on a 600×400 screen: the edge line along the whole edge, and the outline where the strip will
+        // land, flat on the top edge and upright on the right.
+        var ghostScreen = new Remembar.Strip.ScreenInfo(new(0, 0, 600, 400), new(0, 0, 600, 400), 1.0, true);
+        var ghost = new StripGhost();
+        int flatLong = (int)StripWindow.LongDip(Remembar.Strip.StripEdge.Top), depth = (int)StripWindow.ShortDip;
+        ghost.Place(Remembar.Strip.StripLayout.EdgeBand(ghostScreen, Remembar.Strip.StripEdge.Top, depth),
+            new Remembar.Strip.ScreenRect(150, 0, flatLong, depth), 1.0, Remembar.Strip.StripEdge.Top);
         ghost.Show();
         Capture(ghost, outDir, "strip_ghost_top.png");
-        ghost.Place(new Remembar.Strip.ScreenRect(0, 0, (int)StripWindow.ShortDip, (int)StripWindow.LongDip(Remembar.Strip.StripEdge.Right)), 1.0, Remembar.Strip.StripEdge.Right);
+        int uprightLong = (int)StripWindow.LongDip(Remembar.Strip.StripEdge.Right);
+        ghost.Place(Remembar.Strip.StripLayout.EdgeBand(ghostScreen, Remembar.Strip.StripEdge.Right, depth),
+            new Remembar.Strip.ScreenRect(600 - depth, 100, depth, uprightLong), 1.0, Remembar.Strip.StripEdge.Right);
         Capture(ghost, outDir, "strip_ghost_right.png");
         ghost.Close();
 

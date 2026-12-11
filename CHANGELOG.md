@@ -30,6 +30,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - "+ New task" is the one way in on the Tasks page, in a colour you can't miss
 - Dragging the strip shows a ghost of where it'll land, the right way up, and lights the edge it'll join
 - The strip: its + is quick add, a click anywhere else shows your tasks
+- A strip stranded off-screen (monitor unplugged, scaling changed) walks back by the shortest route
 - Settings in tidy cards, centred like the task list
 
 ---

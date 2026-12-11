@@ -29,7 +29,7 @@ internal sealed class StripWindow : Window
     private const double Pad = 6;
     private const double CounterUpright = 46;   // a counter's length along an upright strip (icon over count)
     private const double CounterFlat = 54;      // and along a flat one (icon beside count)
-    private const double PlusLength = 30;
+    private const double PlusLength = 22.5;  // three-quarters of the 30 it was
     private const int DragThresholdPx = 4;
 
     /// <summary>The strip's length along its edge.</summary>
@@ -93,6 +93,7 @@ internal sealed class StripWindow : Window
         {
             if (!_pressed) return; // a normal release clears this first
             _pressed = false;
+            ToolTip.SetServiceEnabled(_frame, true);
             if (_dragging)
             {
                 _dragging = false;
@@ -189,7 +190,7 @@ internal sealed class StripWindow : Window
             Margin = flat ? new Thickness(0, 4) : new Thickness(4, 0),
             CornerRadius = new CornerRadius(6),
             Background = Brushes.Transparent,
-            Child = Ui.Icon(Icons.Add, 16, ThemeTokens.TextMuted),
+            Child = Ui.Icon(Icons.Add, 12, ThemeTokens.TextMuted),
         };
         ToolTip.SetTip(_add, "Quick add");
         Border add = _add;
@@ -236,6 +237,11 @@ internal sealed class StripWindow : Window
         _dragging = false;
         _pressedOnAdd = _add.IsPointerOver;
         _pressScreen = this.PointToScreen(e.GetPosition(this));
+        // No tooltips from press to release: a drag would otherwise pop one up whenever the strip, a frame behind the
+        // pointer, passes under it.
+        ToolTip.SetServiceEnabled(_frame, false);
+        foreach (var r in _rows) ToolTip.SetIsOpen(r.Row, false);
+        ToolTip.SetIsOpen(_add, false);
         _pressWindow = Position;
         e.Pointer.Capture(_frame);
         e.Handled = true;
@@ -260,6 +266,7 @@ internal sealed class StripWindow : Window
     {
         if (!_pressed) return;
         _pressed = false;
+        ToolTip.SetServiceEnabled(_frame, true);
         e.Pointer.Capture(null);
         if (_dragging)
         {

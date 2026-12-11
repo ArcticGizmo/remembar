@@ -117,8 +117,11 @@ These were built and render headless, but only the user can confirm them:
 
 - **Input:** the global hotkey and rebinding it, and focus when the palette opens from a second launch.
 - **Notifications:** Done, Snooze and the follow-up buttons, and clicking a reminder to open its task.
-- **The strip:** dragging across edges and monitors (and the snap preview: the ghost outline and edge band,
-  especially across monitors with different scaling), showing on every virtual desktop, hiding for full screen.
+- **The strip:** dragging across edges and monitors (and the snap preview, especially across monitors with
+  different scaling), showing on every virtual desktop, hiding for full screen.
+  - The preview once showed an opaque box on the top edge only (fine on the others). It was two windows, one a 3 px
+    edge band; now it's a single window the strip's depth deep. Unconfirmed whether that fixed it: if not, ask for a
+    screenshot (is the box strip-sized, or full-width?).
 - **The board:** Kanban drag and drop.
 - **Windows:** one window per virtual desktop.
 - **Start with Windows** on an installed build.

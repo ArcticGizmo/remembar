@@ -65,6 +65,9 @@ public static class StripLayout
 
     /// <summary>The screen and pixel rectangle for a strip at <paramref name="placement"/> (null: the default), always
     /// inside the chosen screen's working area.</summary>
+    /// <remarks>When its monitor has gone (unplugged, or rearranged so nothing overlaps where it was), the strip comes
+    /// back by the shortest path: onto the nearest screen, on the same edge, as close along it as it can get to where it
+    /// was, rather than jumping to the primary's default spot.</remarks>
     public static (ScreenInfo Screen, int X, int Y, int Width, int Height) Resolve(
         StripPlacement? placement, IReadOnlyList<ScreenInfo> screens, double longDip, double shortDip)
     {
@@ -80,11 +83,14 @@ public static class StripLayout
         // Along the edge: from the start (top/left) or the end (bottom/right), clamped onto the working area.
         int alongStart = flat ? wa.X : wa.Y;
         int alongSpan = flat ? wa.Width : wa.Height;
+        bool lost = placement is not null && screen.Bounds != placement.Monitor && screen.Bounds.OverlapArea(placement.Monitor) == 0;
         int along = placement is null
             ? alongStart + (int)Math.Round((alongSpan - lengthPx) * DefaultStartFraction)
-            : placement.Anchor == StripAnchor.Start
-                ? alongStart + (int)Math.Round(placement.OffsetDip * screen.Scaling)
-                : alongStart + alongSpan - lengthPx - (int)Math.Round(placement.OffsetDip * screen.Scaling);
+            : lost
+                ? WasAlong(placement, flat, lengthPx, screen.Scaling)
+                : placement.Anchor == StripAnchor.Start
+                    ? alongStart + (int)Math.Round(placement.OffsetDip * screen.Scaling)
+                    : alongStart + alongSpan - lengthPx - (int)Math.Round(placement.OffsetDip * screen.Scaling);
         along = Math.Clamp(along, alongStart, Math.Max(alongStart, alongStart + alongSpan - lengthPx));
 
         return edge switch
@@ -136,6 +142,28 @@ public static class StripLayout
         };
     }
 
+    // Where along its edge the strip started on the monitor it was on (that monitor's bounds standing in for its working
+    // area, which is no longer known), in screen pixels.
+    private static int WasAlong(StripPlacement p, bool flat, int lengthPx, double scaling)
+    {
+        int start = flat ? p.MonitorX : p.MonitorY;
+        int span = flat ? p.MonitorWidth : p.MonitorHeight;
+        int offset = (int)Math.Round(p.OffsetDip * scaling);
+        return p.Anchor == StripAnchor.Start ? start + offset : start + span - lengthPx - offset;
+    }
+
+    /// <summary>
+    /// <paramref name="window"/> moved the least distance that puts it wholly inside <paramref name="area"/> (unchanged
+    /// when it's already in). The last word on placement: a window whose real size came out different from the sums
+    /// (Windows rescales it on a monitor of another DPI) is nudged back into reach rather than left hanging off an edge.
+    /// </summary>
+    public static ScreenRect KeepInside(ScreenRect window, ScreenRect area)
+    {
+        int x = Math.Clamp(window.X, area.X, Math.Max(area.X, area.Right - window.Width));
+        int y = Math.Clamp(window.Y, area.Y, Math.Max(area.Y, area.Bottom - window.Height));
+        return window with { X = x, Y = y };
+    }
+
     /// <summary>
     /// Where a strip being dragged would land if dropped now: exactly what <see cref="FromDrop"/> then
     /// <see cref="Resolve"/> give, so the preview can't disagree with the drop.
@@ -163,7 +191,8 @@ public static class StripLayout
         };
     }
 
-    /// <summary>The monitor with exactly these bounds, else the one overlapping them most, else the primary.</summary>
+    /// <summary>The monitor with exactly these bounds, else the one overlapping them most, else the nearest (the shortest
+    /// way back for a strip whose monitor has gone).</summary>
     public static ScreenInfo PickScreen(ScreenRect monitor, IReadOnlyList<ScreenInfo> screens)
     {
         foreach (ScreenInfo s in screens) if (s.Bounds == monitor) return s;
@@ -174,7 +203,17 @@ public static class StripLayout
             int area = s.Bounds.OverlapArea(monitor);
             if (area > bestArea) { best = s; bestArea = area; }
         }
-        return bestArea > 0 ? best : Primary(screens);
+        if (bestArea > 0) return best;
+        // Nothing overlaps: the screen closest to where the monitor was, the primary winning a tie.
+        return screens.OrderBy(s => Gap(s.Bounds, monitor)).ThenBy(s => s.IsPrimary ? 0 : 1).First();
+    }
+
+    // The straight-line gap between two rectangles (0 when they touch or overlap), squared: only compared.
+    private static long Gap(ScreenRect a, ScreenRect b)
+    {
+        long dx = Math.Max(0, Math.Max(a.X - b.Right, b.X - a.Right));
+        long dy = Math.Max(0, Math.Max(a.Y - b.Bottom, b.Y - a.Bottom));
+        return dx * dx + dy * dy;
     }
 
     private static ScreenInfo Primary(IReadOnlyList<ScreenInfo> screens) =>

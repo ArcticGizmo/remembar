@@ -7,21 +7,24 @@ using Remembar.Strip;
 namespace Remembar.App.Views;
 
 /// <summary>
-/// The drag preview's two pieces: <see cref="Outline"/>, a translucent accent shape exactly where (and which way up) the
-/// strip will sit if dropped now, and <see cref="Band"/>, a thin accent line along the whole edge it will join. Both are
-/// no-activate tool windows the controller moves as the pointer does; neither takes a click (the strip holds the
-/// pointer while it's dragged).
+/// The drag preview, one window lying along the edge the strip will join: a thin accent line down that whole edge,
+/// and a translucent accent outline exactly where (and which way up) the strip will sit if dropped now. A no-activate
+/// tool window the controller moves as the pointer does; it takes no clicks (the strip holds the pointer while dragged).
 /// </summary>
+/// <remarks>One window, the strip's depth deep, rather than a separate hairline window for the edge: a window only a
+/// few pixels thick isn't something Windows reliably draws at that size.</remarks>
 internal sealed class StripGhost : Window
 {
-    private readonly Border _fill;
-    private readonly Border _line;
-    private readonly bool _outline;
+    private const double LineDip = 3;
 
-    private StripGhost(bool outline)
+    private readonly Canvas _canvas = new();
+    private readonly Border _line;
+    private readonly Border _fill;
+    private readonly Border _outline;
+
+    public StripGhost()
     {
-        _outline = outline;
-        Title = outline ? "Remembar strip preview" : "Remembar edge preview";
+        Title = "Remembar strip preview";
         WindowDecorations = WindowDecorations.None;
         WindowStartupLocation = WindowStartupLocation.Manual;
         CanResize = false;
@@ -32,37 +35,61 @@ internal sealed class StripGhost : Window
         Background = Brushes.Transparent;
         TransparencyLevelHint = [WindowTransparencyLevel.Transparent];
 
-        // Two layers, so the fill can be faint while the outline stays crisp.
-        _fill = new Border { Background = Ui.Brush(ThemeTokens.Accent), Opacity = outline ? 0.22 : 0.85 };
-        _line = new Border
-        {
-            BorderBrush = Ui.Brush(ThemeTokens.Accent),
-            BorderThickness = outline ? new Thickness(2) : new Thickness(0),
-        };
-        Content = new Panel { Children = { _fill, _line } };
+        IBrush accent = Ui.Brush(ThemeTokens.Accent);
+        _line = new Border { Background = accent, Opacity = 0.7, CornerRadius = new CornerRadius(1.5) };
+        // Two layers for the outline, so the fill can be faint while its edge stays crisp.
+        _fill = new Border { Background = accent, Opacity = 0.22 };
+        _outline = new Border { BorderBrush = accent, BorderThickness = new Thickness(2) };
+        _canvas.Children.Add(_line);
+        _canvas.Children.Add(_fill);
+        _canvas.Children.Add(_outline);
+        Content = _canvas;
     }
 
-    /// <summary>The strip-shaped preview.</summary>
-    public static StripGhost Outline() => new(outline: true);
-
-    /// <summary>The edge highlight.</summary>
-    public static StripGhost Band() => new(outline: false);
-
-    /// <summary>Moves to <paramref name="rect"/> (physical pixels on a screen at <paramref name="scaling"/>), shaped for
-    /// <paramref name="edge"/>: the outline rounds its inner corners like the strip does.</summary>
-    public void Place(ScreenRect rect, double scaling, StripEdge edge)
+    /// <summary>
+    /// Lies along <paramref name="track"/> (the whole edge, the strip's depth deep) and draws the strip's outline at
+    /// <paramref name="strip"/> inside it, shaped for <paramref name="edge"/>. Physical pixels on a screen at
+    /// <paramref name="scaling"/>.
+    /// </summary>
+    public void Place(ScreenRect track, ScreenRect strip, double scaling, StripEdge edge)
     {
-        Position = new PixelPoint(rect.X, rect.Y);
-        Width = rect.Width / scaling;
-        Height = rect.Height / scaling;
-        CornerRadius radius = !_outline ? new CornerRadius(1.5) : edge switch
+        Position = new PixelPoint(track.X, track.Y);
+        double w = track.Width / scaling, h = track.Height / scaling;
+        Width = w;
+        Height = h;
+        _canvas.Width = w;
+        _canvas.Height = h;
+
+        // The edge line, on the screen-edge side of the track.
+        (double lx, double ly, double lw, double lh) = edge switch
+        {
+            StripEdge.Left => (0d, 0d, LineDip, h),
+            StripEdge.Right => (w - LineDip, 0d, LineDip, h),
+            StripEdge.Top => (0d, 0d, w, LineDip),
+            _ => (0d, h - LineDip, w, LineDip),
+        };
+        Set(_line, lx, ly, lw, lh);
+
+        CornerRadius radius = edge switch
         {
             StripEdge.Right => new CornerRadius(10, 0, 0, 10),
             StripEdge.Left => new CornerRadius(0, 10, 10, 0),
             StripEdge.Top => new CornerRadius(0, 0, 10, 10),
             _ => new CornerRadius(10, 10, 0, 0),
         };
+        double sx = (strip.X - track.X) / scaling, sy = (strip.Y - track.Y) / scaling;
+        double sw = strip.Width / scaling, sh = strip.Height / scaling;
         _fill.CornerRadius = radius;
-        _line.CornerRadius = radius;
+        _outline.CornerRadius = radius;
+        Set(_fill, sx, sy, sw, sh);
+        Set(_outline, sx, sy, sw, sh);
+    }
+
+    private static void Set(Control c, double x, double y, double w, double h)
+    {
+        Canvas.SetLeft(c, x);
+        Canvas.SetTop(c, y);
+        c.Width = Math.Max(0, w);
+        c.Height = Math.Max(0, h);
     }
 }

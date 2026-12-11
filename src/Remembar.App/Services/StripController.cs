@@ -30,7 +30,7 @@ internal sealed class StripController : IDisposable
     private readonly DispatcherTimer _poll;
 
     private StripWindow? _strip;
-    private StripGhost? _ghost, _band;
+    private StripGhost? _ghost;
     private DigestCard? _card;
     // True from ShowDigest until the card is dismissed or clicked. A drag or a full-screen app only *suspends* the
     // card (hides it for now); once the strip is back in place it reappears beside it, wherever that now is.
@@ -39,6 +39,7 @@ internal sealed class StripController : IDisposable
     private StripEdge _edge = StripEdge.Right;
     private PixelRect _stripRect;
     private bool _hiddenForFullscreen;
+    private bool _dragging;
 
     public StripController(IAppShell shell, IWindowChrome chrome, IFullscreenDetector fullscreen)
     {
@@ -68,9 +69,9 @@ internal sealed class StripController : IDisposable
         {
             _strip = new StripWindow();
             _strip.Clicked += () => { DismissCard(); _shell.OpenWindow(MainPage.Tasks); };
-            _strip.DragStarted += SuspendCard;
+            _strip.DragStarted += () => { _dragging = true; SuspendCard(); };
             _strip.Dragging += ShowPreview;
-            _strip.DragCancelled += () => { HidePreview(); Place(); ResumeCard(); };
+            _strip.DragCancelled += () => { _dragging = false; HidePreview(); Place(); ResumeCard(); };
             _strip.AddRequested += () => { DismissCard(); OpenPalette(); };
             _strip.MenuRequested += ShowMenu;
             _strip.Dropped += OnDropped;
@@ -79,6 +80,10 @@ internal sealed class StripController : IDisposable
                 if (_strip.TryGetPlatformHandle() is { } h) _chrome.MakeToolWindowNoActivate(h.Handle);
             };
             _strip.Screens.Changed += (_, _) => Dispatcher.UIThread.Post(Place);
+            // Windows resizes a window that lands on a monitor of another DPI, which can push it past the edge the sums
+            // put it against: check again once its real size is known.
+            _strip.Resized += (_, _) => Dispatcher.UIThread.Post(KeepInReach, DispatcherPriority.Background);
+            _strip.ScalingChanged += (_, _) => Dispatcher.UIThread.Post(KeepInReach, DispatcherPriority.Background);
         }
         Refresh();
         Place();
@@ -132,6 +137,22 @@ internal sealed class StripController : IDisposable
         _strip.Position = new PixelPoint(x, y);
         _stripRect = new PixelRect(x, y, w, h);
         PlaceCard();
+        Dispatcher.UIThread.Post(KeepInReach, DispatcherPriority.Background);
+    }
+
+    // The last word on placement: the strip's real window, nudged the shortest way into its screen's working area if
+    // any of it hangs outside (never mid-drag, when it's meant to follow the pointer anywhere).
+    private void KeepInReach()
+    {
+        if (_strip is not { IsVisible: true } || _dragging || _screen.Bounds.Width == 0) return;
+        double scale = _strip.DesktopScaling;
+        var actual = new ScreenRect(_strip.Position.X, _strip.Position.Y,
+            (int)Math.Round(_strip.Bounds.Width * scale), (int)Math.Round(_strip.Bounds.Height * scale));
+        ScreenRect inside = StripLayout.KeepInside(actual, _screen.WorkingArea);
+        if (inside == actual) return;
+        _strip.Position = new PixelPoint(inside.X, inside.Y);
+        _stripRect = new PixelRect(inside.X, inside.Y, inside.Width, inside.Height);
+        PlaceCard();
     }
 
     // While dragging: the outline where the strip would land (the right way up for that edge), and the edge itself lit.
@@ -141,13 +162,12 @@ internal sealed class StripController : IDisposable
         if (screens.Count == 0) return;
         (StripPlacement placement, ScreenInfo screen, ScreenRect rect) =
             StripLayout.Preview(pointer.X, pointer.Y, StripWindow.LongDip, StripWindow.ShortDip, screens);
-        _band ??= Prepared(StripGhost.Band());
-        _ghost ??= Prepared(StripGhost.Outline());
-        _band.Place(StripLayout.EdgeBand(screen, placement.Edge, (int)Math.Round(3 * screen.Scaling)), screen.Scaling, placement.Edge);
-        _ghost.Place(rect, screen.Scaling, placement.Edge);
-        if (!_band.IsVisible)
+        _ghost ??= Prepared(new StripGhost());
+        // The whole edge, the strip's depth deep: the line runs along it and the outline sits in it.
+        int depth = StripPlacement.IsHorizontal(placement.Edge) ? rect.Height : rect.Width;
+        _ghost.Place(StripLayout.EdgeBand(screen, placement.Edge, depth), rect, screen.Scaling, placement.Edge);
+        if (!_ghost.IsVisible)
         {
-            _band.Show();
             _ghost.Show();
             // The strip being dragged stays above its own preview.
             if (_strip is not null) { _strip.Topmost = false; _strip.Topmost = true; }
@@ -166,11 +186,11 @@ internal sealed class StripController : IDisposable
     private void HidePreview()
     {
         _ghost?.Hide();
-        _band?.Hide();
     }
 
     private void OnDropped(PixelPoint pointer)
     {
+        _dragging = false;
         HidePreview();
         IReadOnlyList<ScreenInfo> screens = ScreensNow();
         if (screens.Count == 0) return;
@@ -285,7 +305,6 @@ internal sealed class StripController : IDisposable
         _shell.Store.Changed -= Refresh;
         _card?.Close();
         _ghost?.Close();
-        _band?.Close();
         _strip?.Close();
     }
 }

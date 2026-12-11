@@ -91,8 +91,9 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
   desktop. Their geometry is pure Core (`Strip/StripLayout`, tested): a stored `StripPlacement` is an edge, a
   top/bottom anchor with a DIP offset, and the monitor's bounds (exact match, else most overlap, else primary).
   The strip never reserves screen space; it hides while a full-screen app covers its monitor.
-  A drag shows `StripGhost` windows (the landing outline and the edge band) from `StripLayout.Preview`, the same
-  sums the drop uses. A click opens Tasks; its + opens quick add.
+  A drag shows one `StripGhost` window along the target edge (edge line plus landing outline) from
+  `StripLayout.Preview`, the same sums the drop uses. A lost monitor sends the strip to the nearest screen
+  (`PickScreen`), and `KeepInside` nudges the real window back in after any resize or DPI change. A click opens Tasks; its + opens quick add.
 - **Icons are vector paths** (`Views/Icons`, Material Design, 24-unit grid) via `Ui.Icon`, never emoji or symbol
   fonts.
 - **Don't subclass a templated control without claiming its style key.** Fluent styles controls by exact type, so

@@ -68,11 +68,43 @@ public class StripLayoutTests
     }
 
     [Fact]
-    public void A_missing_monitor_falls_back_to_the_most_overlapping_then_the_primary()
+    public void A_missing_monitor_falls_back_to_the_most_overlapping_then_the_nearest()
     {
         Assert.Equal(Second, StripLayout.PickScreen(new ScreenRect(1920, 0, 1920, 1080), Both));
-        Assert.Equal(Primary, StripLayout.PickScreen(new ScreenRect(-5000, 0, 1000, 1000), Both));
+        Assert.Equal(Primary, StripLayout.PickScreen(new ScreenRect(-5000, 0, 1000, 1000), Both)); // off to the left
+        Assert.Equal(Second, StripLayout.PickScreen(new ScreenRect(4480, 0, 1920, 1080), Both)); // off to the right
+        Assert.Equal(Second, StripLayout.PickScreen(new ScreenRect(3000, -1440, 1920, 1440), Both)); // above the second
     }
+
+    [Fact]
+    public void A_strip_whose_monitor_has_gone_comes_back_by_the_shortest_path()
+    {
+        // It sat on the left edge of a monitor to the right of the second, 600 px down. That monitor is gone: it lands on
+        // the nearest screen (the second), on its left edge, still about 600 px down, not at the primary's default spot.
+        var p = new StripPlacement { Edge = StripEdge.Left, Anchor = StripAnchor.Start, OffsetDip = 400, MonitorX = 4480, MonitorY = 0, MonitorWidth = 1920, MonitorHeight = 1080 };
+        (ScreenInfo s, int x, int y, _, _) = StripLayout.Resolve(p, Both, Long, Short);
+        Assert.Equal(Second, s);
+        Assert.Equal(1920, x);
+        Assert.Equal(600, y); // 400 DIP at the second's 1.5×
+    }
+
+    [Fact]
+    public void A_lost_strip_far_down_is_clamped_onto_the_nearest_screen()
+    {
+        var p = new StripPlacement { Edge = StripEdge.Right, Anchor = StripAnchor.Start, OffsetDip = 100, MonitorX = -1920, MonitorY = 2000, MonitorWidth = 1920, MonitorHeight = 1080 };
+        (ScreenInfo s, int x, int y, int w, int h) = StripLayout.Resolve(p, Both, Long, Short);
+        Assert.Equal(Primary, s);
+        Assert.Equal((1920 - 34, 1040 - 100), (x, y)); // the bottom of the primary's right edge: the nearest it can be
+    }
+
+    [Theory]
+    [InlineData(10, 10, 10, 10)] // already inside
+    [InlineData(1900, 10, 1920 - 34, 10)] // hanging off the right
+    [InlineData(-20, 500, 0, 500)] // off the left
+    [InlineData(500, 1030, 500, 1040 - 100)] // into the taskbar
+    [InlineData(-50, -50, 0, 0)] // off a corner: both ways at once
+    public void KeepInside_moves_the_least_distance(int x, int y, int wantX, int wantY) =>
+        Assert.Equal(new ScreenRect(wantX, wantY, 34, 100), StripLayout.KeepInside(new ScreenRect(x, y, 34, 100), Primary.WorkingArea));
 
     [Fact]
     public void A_stored_offset_is_clamped_inside_the_working_area()
