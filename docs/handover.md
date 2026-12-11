@@ -1,0 +1,138 @@
+# Handover
+
+Where Remembar stands, how to work on it, and what's next. Written 2026-12-11 at the end of the first
+working session. Read `CLAUDE.md` (the rules) and `docs/plan.md` (the design and milestones) alongside it.
+
+## State
+
+- **M1–M4 are built** and on `main` on GitHub (`ArcticGizmo/remembar`, public):
+  - **M1 core and quick add:** the parser, reminders, the start-up summary, the quick-add palette.
+  - **Installable builds:** `publish.bat` packs a Velopack Setup.exe per architecture.
+  - **M2 the window and settings, M3 the strip, M4 Kanban:** done tasks, the waiting flag, search.
+- **The version is 0.1.0 and nothing has been released yet** (no tags). Every change so far sits under
+  `## [Unreleased]` in `CHANGELOG.md`. **Only the user changes the version** (`/bump-version`); see
+  "Releasing".
+- 151 xUnit tests over Core pass. Every window and strip orientation renders headless
+  (`remembar.exe render <dir>`).
+- **The user's machine** may still have a locally built **0.5.0** installed (from before the version reset).
+  Installing a 0.1.0 Setup over it is a downgrade, so they may need to uninstall first. Tasks and settings
+  live in `%APPDATA%\Remembar` and survive an uninstall.
+- `releases\` and `publish\` hold local build output (gitignored). The installers there predate the reset.
+
+## How to work here
+
+- **Build and check in Release** (`dotnet build remembar.slnx -c Release`). The user often runs the Debug
+  dev tray from `run.bat`, which locks `bin\Debug`. Never stop their process.
+- **Test:** `dotnet test tests/Remembar.Tests/Remembar.Tests.csproj -c Release`.
+- **Look at the UI headless only:** `src\Remembar.App\bin\Release\net10.0-windows10.0.19041.0\remembar.exe render <dir>`,
+  then view the PNGs.
+  - It redirects state to a temp folder and never touches a running tray.
+  - **Never** launch the tray, pop windows, raise toasts, send keystrokes or screenshot the desktop
+    unless asked. The user works on this machine, and the first session interrupted them doing exactly that.
+  - Add a pose to `Rendering/HeadlessRenderer.cs` for every new surface or state.
+  - Headless captures flatten transparency to black. Rounded corners look square there but are
+    transparent on a real desktop.
+- **Push** through the gh CLI, never SSH:
+  `git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push https://github.com/ArcticGizmo/remembar.git <ref>`.
+  `git status` may then claim "ahead" because SSH fetch fails; compare with `git ls-remote <that URL>`.
+- The user has been fine with work committed straight to `main`. For a release, work goes on a branch,
+  because `/release-next-version` PRs a branch into `main`.
+
+## Releasing
+
+- `/bump-version` (`.claude/skills/bump-version/SKILL.md`): only when the user asks.
+  - It derives the next version from the last tag. With no tags, the first release is the csproj's 0.1.0
+    unchanged.
+  - It turns `[Unreleased]` into a `## [vX.Y.Z] - date` section.
+- `/release-next-version` (`.claude/skills/release-next-version/SKILL.md`): PR → `ci.yml` green →
+  squash-merge → tag `vX.Y.Z` → `release.yml`.
+  - `release.yml` builds x64 (`win` channel) and ARM64 (`win-arm64`, on `windows-11-arm`) and publishes
+    one Release with both Setup.exe files, the portable zips, the update feed and `SHA256SUMS.txt`.
+  - Both skills are adapted from perch's, with gh-credential pushes, no mac job and remembar's paths.
+- **Neither workflow has run yet.** Expect to shake out small issues on the first PR and the first tag.
+  The action SHAs are copied from perch's (current) workflows; `dependabot.yml` keeps them fresh.
+- **Repo settings** differ from perch's: all merge types are allowed and merged branches aren't
+  auto-deleted. The user may want perch's settings (squash only, auto-delete); not changed here.
+
+## Decisions worth knowing (the why lives in `docs/plan.md` and `CLAUDE.md`)
+
+- **Remembar is the single source of truth for its tasks.** Perch and the future CLI go through the
+  running tray, never `todos.json`. It's local only, with no sync.
+- **Words:** the UI says **task** and **done**. The code keeps `TodoItem`/`TodoStore`/`Completed` and
+  `todos.json` for stability.
+- **Due dates** are wall-clock local (`DueDate` plus optional `DueTime`; no time means all day). The all-day
+  "due point" is 09:00 (a setting), which reminders count back from. Default reminders: 1 day before.
+- **Stage and done:** `Stage` (To do / Doing / Done) and `Completed` are one fact. Change them only through
+  `TodoStore.SetStage`/`SetCompleted`.
+  - The board's Done column shows the last 2 days; search finds older ones.
+  - **Waiting** is a flag, not a stage. Its follow-up is `ReminderKind.FollowUp`, and a nudge re-arms it.
+- **Natural language** comes from a hand-rolled parser (`Core/Parsing/DueParser`).
+  - It's pinned by a large test table, English only.
+  - Numeric dates follow the Windows locale.
+  - The longest phrase wins; on a tie, the latest one.
+- **The strip** is a no-activate tool window, so it shows on every virtual desktop and never takes focus.
+  - It snaps to the nearest of the four edges and lies flat on the top and bottom.
+  - Placement is pure Core (`Core/Strip/StripLayout`, tested).
+  - It hides while a full-screen app covers its monitor.
+  - Clicking it opens quick add centred; the pencil opens the most pressing task.
+- **The main window** is one per virtual desktop (`MainWindowHost`, via the documented `IVirtualDesktopManager`):
+  - It never switches you to another desktop.
+  - It has Tasks and Kanban tabs, search (Ctrl+F), New task (Ctrl+N) and the gear (Ctrl+,).
+  - A task opens full view over its tab.
+- **Windows reach the app through `IAppShell`.** That seam is what lets the headless renderer pose every
+  window against a fake.
+
+## Gotchas learned the hard way
+
+- **Subclassing a templated control:** a subclass of a templated Avalonia control
+  (`class X : ScrollViewer`) gets no Fluent template unless it overrides
+  `StyleKeyOverride => typeof(ScrollViewer)`. Settings shipped unscrollable this way. Prefer composition.
+- **Date formats:** in .NET custom date formats, `t` is the AM/PM letter. Use the culture's
+  `ShortTimePattern` (`ItemEditor.Stamp`).
+- **Strip anchor names:** `StripAnchor` is `Start`/`End` but is written as `"Top"`/`"Bottom"` (so older
+  settings load). Keep the `JsonStringEnumMemberName` attributes.
+- **Shell commands:** a bare `cat > file` with no heredoc waits on stdin forever. Use heredocs, or
+  `< /dev/null`.
+- **Line endings and encoding:** batch files must stay CRLF (`.gitattributes`). Release scripts and
+  workflows stay ASCII. Core `.cs` files carry a UTF-8 BOM; App files mostly don't.
+
+## Not verified on a real desktop yet
+
+These were built and render headless, but only the user can confirm them:
+
+- **Input:** the global hotkey and rebinding it, and focus when the palette opens from a second launch.
+- **Notifications:** Done, Snooze and the follow-up buttons, and clicking a reminder to open its task.
+- **The strip:** dragging across edges and monitors, showing on every virtual desktop, hiding for full screen.
+- **The board:** Kanban drag and drop.
+- **Windows:** one window per virtual desktop.
+- **Start with Windows** on an installed build.
+
+## Next: M5, the CLI and distribution (see `docs/plan.md`)
+
+1. **CLI:** `src/Remembar.Cli`, a NativeAOT console exe named `remembar.com` (perch's pattern: cmd and
+   PowerShell resolve `remembar` to the `.com`).
+   - **Verbs:** `add "<text>"` (parsed like quick add), `list`, `done <id|text>`, `snooze`,
+     `watch --json`.
+   - **Talking to the tray:** a named pipe, so the tray stays the single writer.
+   - **`watch --json`:** prints a snapshot, then one NDJSON line per change. Perch's M6 integration consumes
+     it (as perch does `sprig watch --json`).
+   - **Prior art:** hypertree has a working pipe IPC (`Hypertree.Core/Ipc`, `App/Ipc/ControlServer`) and an
+     AOT CLI (`Hypertree.Cli`).
+   - **Packaging:** publish it next to `remembar.exe` in `publish.bat` and `release.yml`.
+   - **PATH:** register the install directory on the user's PATH from the Velopack hooks (hypertree's
+     `PathInstaller`).
+2. **`install.ps1`:** the one-liner, from perch (resolves the release, picks the architecture's Setup.exe,
+   verifies `SHA256SUMS.txt`), plus `tools/test-install.ps1`.
+3. **In-app updates:**
+   - perch's `UpdateService` with `InstallChannel` (don't self-update a portable copy) and
+     `NativeBuild` (offer an emulated x64 install the switch to ARM64).
+   - A "Check for updates" tray item, and status on Settings → About.
+4. Then **M6, the perch integration:** a perch-side plan mirroring `perch/docs/sprig-integration-plan.md`.
+
+## Open ideas, not committed to
+
+- **The logo** is a placeholder (it reads a bit like a traffic light; regenerate from `remembar.svg` with
+  `tools\gen-icons.cmd`).
+- **Recurrence** ("every Monday"): the parser and model leave room for it.
+- **Kanban columns** the user can edit. They're fixed for now, by agreement.
+- **A Doing counter on the strip.** Agreed against for now.

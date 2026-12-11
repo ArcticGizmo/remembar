@@ -40,11 +40,27 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
 - Package: `publish.bat [version] [x64|arm64]` publishes a self-contained single-file build and packs it with
   Velopack (`vpk`, pinned in `.config/dotnet-tools.json`) into `releases\`: `Remembar-win-Setup.exe` (x64, the
   default `win` channel) or `Remembar-win-arm64-Setup.exe` (`win-arm64` channel), the portable zips, the update
-  feed and `SHA256SUMS.txt`. Bump `<Version>` in `src/Remembar.App/Remembar.App.csproj`. Never run a Setup.exe
+  feed and `SHA256SUMS.txt`. Never run a Setup.exe
   yourself (it installs and launches the app); smoke-test a publish with
   `publish\win-x64\remembar.exe render <dir>` instead.
 - Run (for the user): `run.bat`. A Debug build keeps its state in `%APPDATA%\Remembar (Dev)`, uses its own
   single-instance names, and tints its icons pink, so it runs beside an installed copy.
+
+## Versions and releases
+
+- **Only the user changes the version.** Never edit `<Version>` in `src/Remembar.App/Remembar.App.csproj` (nor
+  the changelog's version sections) as part of other work. The user does it with `/bump-version`
+  (`.claude/skills/bump-version`), which derives the next version from the last git tag and writes the
+  `## [vX.Y.Z]` changelog section. Ordinary work adds user-facing bullets under `## [Unreleased]` in
+  `CHANGELOG.md` (task/done wording, snappy, dry humour welcome).
+- **Releasing** is `/release-next-version` (`.claude/skills/release-next-version`): PR → green CI → squash-merge →
+  lightweight `vX.Y.Z` tag on `main` → `release.yml` builds x64 and ARM64 with Velopack and publishes the GitHub
+  Release (Setup.exe per architecture, portable zips, update feed, `SHA256SUMS.txt`). Run it only when asked.
+- **CI** (`.github/workflows/ci.yml`) runs on pull requests: Windows x64 build and tests, plus an ARM64 leg that
+  tests, publishes and headless-renders the published build. Docs-only PRs skip the build.
+- **Pushing goes through the gh CLI's HTTPS credentials, never SSH** (the local key isn't on the account):
+  `git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push https://github.com/ArcticGizmo/remembar.git <ref>`.
+  Workflow files need the token's `workflow` scope, which it has.
 
 ## Conventions
 

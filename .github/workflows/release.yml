@@ -1,0 +1,120 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+# Read-only by default. Only the final `release` job is granted contents: write, to create the GitHub Release.
+# Every action is pinned to a commit SHA (the version is in the trailing comment); Dependabot proposes bumps.
+permissions:
+  contents: read
+
+# One build per Windows architecture produces artifacts but does NOT touch the GitHub Release. The final `release`
+# job `needs` both, so it runs only when every build succeeds: a failure means no release is published rather than
+# a half-populated one. Re-running the failed job re-gates it.
+jobs:
+  build-windows:
+    # Each leg on a runner of its own architecture. x64 packs on Velopack's default "win" channel
+    # (Remembar-win-Setup.exe, releases.win.json); ARM64 on "win-arm64" (Remembar-win-arm64-Setup.exe,
+    # releases.win-arm64.json). An install follows the channel it was installed from.
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+            pack-args: ''
+          - arch: arm64
+            runner: windows-11-arm
+            pack-args: '--runtime win-arm64 --channel win-arm64'
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The SDK comes from global.json, so CI builds with the same SDK as a local build.
+      - name: Setup .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      # vpk is pinned in .config/dotnet-tools.json (to the Velopack library version the app references).
+      - name: Restore vpk CLI
+        run: dotnet tool restore
+
+      - name: Get version from tag
+        id: version
+        run: echo "VERSION=$($env:GITHUB_REF_NAME -replace '^v','')" >> $env:GITHUB_OUTPUT
+
+      - name: Publish
+        # No EnableCompressionInSingleFile: a compressed bundle inflates every assembly into private memory for the
+        # tray's whole life, and the Velopack package is a zip anyway. Keep publish.bat in step.
+        run: |
+          dotnet publish src/Remembar.App/Remembar.App.csproj -c Release -r win-${{ matrix.arch }} --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:DebugType=embedded `
+            -p:Version=${{ steps.version.outputs.VERSION }} `
+            -o publish/
+
+      - name: Pack with Velopack
+        run: dotnet vpk pack --packId Remembar --packTitle "Remembar" --packVersion ${{ steps.version.outputs.VERSION }} --packDir publish/ --mainExe remembar.exe --icon src/Remembar.App/Assets/icon.ico --outputDir releases/ ${{ matrix.pack-args }}
+
+      # Everything in releases/: the Setup.exe, the Velopack update feed the in-app updater reads (nupkg + RELEASES +
+      # releases.<channel>.json), and the portable .zip.
+      - name: Upload artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-${{ matrix.arch }}-release
+          path: releases/
+          if-no-files-found: error
+
+  release:
+    needs: [build-windows]
+    runs-on: ubuntu-latest
+    # The one job that writes: it creates the GitHub Release. It checks nothing out and builds nothing.
+    permissions:
+      contents: write
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: artifacts
+
+      # Flatten both legs into the single flat namespace a GitHub Release has, then hash it. SHA256SUMS.txt is what
+      # the installer (M5's install.ps1) verifies a Setup.exe against, so it describes exactly the bytes uploaded.
+      - name: Collect artifacts and generate SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          # A duplicate basename across the legs would make the manifest ambiguous; refuse rather than guess.
+          while IFS= read -r f; do
+            dest="dist/$(basename "$f")"
+            if [ -e "$dest" ]; then
+              echo "::error::Two build artifacts are both named $(basename "$f") - refusing to publish an ambiguous release."
+              exit 1
+            fi
+            mv "$f" "$dest"
+          done < <(find artifacts -type f | LC_ALL=C sort)
+
+          for setup in Remembar-win-Setup.exe Remembar-win-arm64-Setup.exe; do
+            if [ ! -f "dist/$setup" ]; then
+              echo "::error::$setup is missing - a release must install on both architectures."
+              exit 1
+            fi
+          done
+
+          ( cd dist && LC_ALL=C sha256sum -- * > ../SHA256SUMS.txt )
+          mv SHA256SUMS.txt dist/SHA256SUMS.txt
+
+          echo '### Published assets' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          cat dist/SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          files: dist/*
+          generate_release_notes: true

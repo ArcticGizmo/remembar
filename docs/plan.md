@@ -107,7 +107,7 @@ overridden before saving.
     or Space marks an item done; Delete removes it.
   - **Dismissal:** Esc or clicking away dismisses the palette.
   - "Open remembar" opens the full window.
-- **The window (M2, reshaped in 0.4.0):** one per virtual desktop. An ochre-style title bar: the mark, the
+- **The window (M2, since reshaped):** one per virtual desktop. An ochre-style title bar: the mark, the
   tabs (**Tasks** now, **Kanban** next), "+ New task" and the gear for Settings.
   - **Tasks:** an add box over the list (Overdue / Coming up / Later); "Show completed" (off by default) adds
     the completed tasks underneath. Clicking a task opens it **full view**: title, one due-date input (type
@@ -143,12 +143,12 @@ tests/Remembar.Tests           xUnit over Core
      live reminders, run at login on first launch, the palette, and the `Alt+Shift+R` hotkey.
    - `remembar render <dir>` draws the palette headless to PNGs, so UI is checked without a display.
    - Installable local builds: `publish.bat [version] [x64|arm64]` (Velopack Setup.exe per architecture).
-2. **M2 Full window and settings:** built (0.2.0, 2026-12-11). One main window per virtual desktop; a cog in the
+2. **M2 Full window and settings:** built (2026-12-11). One main window per virtual desktop; a cog in the
    sidebar and the palette footer, and "Settings…" in the tray menu, open Settings.
    - the editor with per-item reminders, and completed history
    - the settings page, including hotkey rebinding and default reminders
-3. **M3 Strip:** built (0.3.0, 2026-12-11). the three-counter edge strip, the digest card, full-screen hiding, and placement.
-4. **M4 Kanban:** built (0.5.0, 2026-12-11).
+3. **M3 Strip:** built (2026-12-11). the three-counter edge strip, the digest card, full-screen hiding, and placement.
+4. **M4 Kanban:** built (2026-12-11).
    - **Board:** To do / Doing / Done columns, with due dates on the cards. The columns are fixed for now and
      may become editable later.
    - **Done is completed:** `TodoItem.Stage` and `Completed` are kept in step by the store. The UI says "done"
