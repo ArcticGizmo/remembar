@@ -93,7 +93,9 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
   The strip never reserves screen space; it hides while a full-screen app covers its monitor.
   A drag shows one `StripGhost` window along the target edge (edge line plus landing outline) from
   `StripLayout.Preview`, the same sums the drop uses. A lost monitor sends the strip to the nearest screen
-  (`PickScreen`), and `KeepInside` nudges the real window back in after any resize or DPI change. A click opens Tasks; its + opens quick add.
+  (`PickScreen`), and `KeepInside` nudges the real window back in after any resize or DPI change. Screens come
+  live from `IDisplays` (not Avalonia's cached `Screens`, whose working area goes stale), which also reports
+  `WM_SETTINGCHANGE`/`SPI_SETWORKAREA`: the taskbar or an appbar (perch's docked sidebar) moving the edge. A click opens Tasks; its + opens quick add.
 - **Icons are vector paths** (`Views/Icons`, Material Design, 24-unit grid) via `Ui.Icon`, never emoji or symbol
   fonts.
 - **Don't subclass a templated control without claiming its style key.** Fluent styles controls by exact type, so

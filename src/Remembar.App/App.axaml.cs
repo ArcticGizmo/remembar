@@ -98,7 +98,8 @@ public sealed class App : Application, IAppShell
         _palette = new QuickAddWindow(this, activator, PlatformServices.CreateCursorLocator());
         _windows = new MainWindowHost(() => new MainWindow(this), PlatformServices.CreateVirtualDesktops(), activator);
 
-        _strip = new StripController(this, PlatformServices.CreateWindowChrome(), PlatformServices.CreateFullscreenDetector());
+        _strip = new StripController(this, PlatformServices.CreateWindowChrome(), PlatformServices.CreateFullscreenDetector(),
+            PlatformServices.CreateDisplays());
 
         BuildTray();
         _strip.Apply();

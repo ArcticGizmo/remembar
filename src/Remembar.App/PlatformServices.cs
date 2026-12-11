@@ -18,6 +18,7 @@ internal static class PlatformServices
     public static IWindowChrome CreateWindowChrome() => new Impl.WindowChrome();
     public static IFullscreenDetector CreateFullscreenDetector() => new Impl.FullscreenDetector();
     public static IPathInstaller CreatePathInstaller() => new Impl.PathInstaller();
+    public static IDisplays CreateDisplays() => new Impl.Displays();
 
     // The notifier lives in the app head rather than the platform project: the toasts package needs the
     // Windows 10 SDK target, which only the head carries.

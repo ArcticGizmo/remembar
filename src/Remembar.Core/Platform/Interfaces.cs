@@ -126,3 +126,23 @@ public interface IFullscreenDetector
     /// isn't full screen (or is the desktop, or one of ours).</summary>
     Remembar.Strip.ScreenRect? FullscreenMonitor();
 }
+
+/// <summary>
+/// The monitors as the OS has them right now, and word when that changes: a monitor added or removed, a resolution or
+/// arrangement change, or a <b>working area</b> change (the taskbar resized or moved, or another app's docked bar,
+/// such as perch's sidebar, growing or shrinking). The strip hangs off the working area's edge, so it must follow.
+/// </summary>
+/// <remarks>Read live rather than from the UI toolkit, whose screen list is cached and isn't refreshed when only the
+/// working area moves.</remarks>
+public interface IDisplays : IDisposable
+{
+    /// <summary>Every monitor: bounds and working area in physical pixels, and its scale.</summary>
+    IReadOnlyList<Remembar.Strip.ScreenInfo> Current();
+
+    /// <summary>Something about the monitors may have changed. Raised on an arbitrary thread, often several times for
+    /// one change (marshal, and settle, yourself).</summary>
+    event Action? Changed;
+
+    /// <summary>Starts listening. Call once.</summary>
+    void Start();
+}

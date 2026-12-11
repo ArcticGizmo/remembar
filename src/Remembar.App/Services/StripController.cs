@@ -16,6 +16,9 @@ namespace Remembar.App.Services;
 /// dragged, keeps its counts current, and steps both aside while a full-screen app is in front of the strip's monitor.
 /// </summary>
 /// <remarks>
+/// <para><b>Following the edge.</b> The strip hangs off its monitor's working area, which moves whenever the taskbar or
+/// another app's docked bar (perch's sidebar) grows or shrinks. <see cref="IDisplays"/> reports those changes and
+/// reads the monitors live; a burst of change messages settles for <see cref="Settle"/> before the strip re-places.</para>
 /// The geometry is <see cref="StripLayout"/> (pure Core, tested). The strip never reserves screen space; it simply
 /// floats on top. Full-screen detection is a cheap poll (<see cref="FullscreenPoll"/>), the one thing here that
 /// isn't event-driven, because Windows raises no event for "the foreground window went full screen".
@@ -23,11 +26,14 @@ namespace Remembar.App.Services;
 internal sealed class StripController : IDisposable
 {
     private static readonly TimeSpan FullscreenPoll = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(250);
 
     private readonly IAppShell _shell;
     private readonly IWindowChrome _chrome;
     private readonly IFullscreenDetector _fullscreen;
     private readonly DispatcherTimer _poll;
+    private readonly IDisplays _displays;
+    private readonly DispatcherTimer _settle;
 
     private StripWindow? _strip;
     private StripGhost? _ghost;
@@ -41,13 +47,23 @@ internal sealed class StripController : IDisposable
     private bool _hiddenForFullscreen;
     private bool _dragging;
 
-    public StripController(IAppShell shell, IWindowChrome chrome, IFullscreenDetector fullscreen)
+    public StripController(IAppShell shell, IWindowChrome chrome, IFullscreenDetector fullscreen, IDisplays displays)
     {
         _shell = shell;
         _chrome = chrome;
         _fullscreen = fullscreen;
+        _displays = displays;
         _poll = new DispatcherTimer { Interval = FullscreenPoll };
         _poll.Tick += (_, _) => CheckFullscreen();
+        // The messages come in a burst while the shell reshuffles: wait for quiet, then re-place once.
+        _settle = new DispatcherTimer { Interval = Settle };
+        _settle.Tick += (_, _) =>
+        {
+            _settle.Stop();
+            if (_strip is { IsVisible: true } && !_dragging) Place();
+        };
+        _displays.Changed += () => Dispatcher.UIThread.Post(() => { _settle.Stop(); _settle.Start(); });
+        _displays.Start();
         _shell.Store.Changed += Refresh;
     }
 
@@ -79,7 +95,7 @@ internal sealed class StripController : IDisposable
             {
                 if (_strip.TryGetPlatformHandle() is { } h) _chrome.MakeToolWindowNoActivate(h.Handle);
             };
-            _strip.Screens.Changed += (_, _) => Dispatcher.UIThread.Post(Place);
+            _strip.Screens.Changed += (_, _) => Dispatcher.UIThread.Post(() => { _settle.Stop(); _settle.Start(); });
             // Windows resizes a window that lands on a monitor of another DPI, which can push it past the edge the sums
             // put it against: check again once its real size is known.
             _strip.Resized += (_, _) => Dispatcher.UIThread.Post(KeepInReach, DispatcherPriority.Background);
@@ -118,7 +134,14 @@ internal sealed class StripController : IDisposable
 
     // ── Placement ─────────────────────────────────────────────────────────────────────────────────────────
 
-    private IReadOnlyList<ScreenInfo> ScreensNow() =>
+    // Live from the OS (fresh working areas); Avalonia's cached list only if that read fails.
+    private IReadOnlyList<ScreenInfo> ScreensNow()
+    {
+        IReadOnlyList<ScreenInfo> live = _displays.Current();
+        return live.Count > 0 ? live : AvaloniaScreens();
+    }
+
+    private IReadOnlyList<ScreenInfo> AvaloniaScreens() =>
         _strip?.Screens.All.Select(s => new ScreenInfo(
             new ScreenRect(s.Bounds.X, s.Bounds.Y, s.Bounds.Width, s.Bounds.Height),
             new ScreenRect(s.WorkingArea.X, s.WorkingArea.Y, s.WorkingArea.Width, s.WorkingArea.Height),
@@ -302,6 +325,8 @@ internal sealed class StripController : IDisposable
     public void Dispose()
     {
         _poll.Stop();
+        _settle.Stop();
+        _displays.Dispose();
         _shell.Store.Changed -= Refresh;
         _card?.Close();
         _ghost?.Close();

@@ -122,6 +122,9 @@ These were built and render headless, but only the user can confirm them:
   - The preview once showed an opaque box on the top edge only (fine on the others). It was two windows, one a 3 px
     edge band; now it's a single window the strip's depth deep. Unconfirmed whether that fixed it: if not, ask for a
     screenshot (is the box strip-sized, or full-width?).
+  - Following a work-area change (perch's docked sidebar resizing): `Displays` hears `SPI_SETWORKAREA` and the strip
+    re-places after 250 ms of quiet. The live monitor read is smoke-tested; the broadcast itself isn't (it needs the
+    work area to actually change).
 - **The board:** Kanban drag and drop.
 - **Windows:** one window per virtual desktop.
 - **Start with Windows** on an installed build.
