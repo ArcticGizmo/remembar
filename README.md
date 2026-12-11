@@ -18,6 +18,16 @@
 
 Windows 10/11, x64 and ARM64. See `docs/plan.md` for the design and roadmap.
 
+## Install
+
+```powershell
+irm https://raw.githubusercontent.com/ArcticGizmo/remembar/main/install.ps1 | iex
+```
+
+It picks the native build for your PC (x64 or ARM64), checks it against the release's `SHA256SUMS.txt`, and
+runs the installer: no admin rights, and Remembar starts in the tray. Run it again to update. Pin a version with
+`$env:REMEMBAR_VERSION = '0.1.0'` first.
+
 ## Develop
 
 ```

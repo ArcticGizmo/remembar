@@ -2,7 +2,7 @@ name: CI
 
 # Builds and tests every pull request, so a red test is caught before it merges.
 #
-#   windows       - the whole solution (Release) and the .NET suite.
+#   windows       - the whole solution (Release), the .NET suite, and tools/test-install.ps1 (install.ps1's tests).
 #   windows-arm64 - the .NET suite on a native ARM64 runner, a win-arm64 publish of the app and of remembar.com
 #                   (NativeAOT), and a headless render of the published build, so the release's ARM64 leg is proven on the PR rather than first found
 #                   broken by a release tag.
@@ -70,6 +70,14 @@ jobs:
 
       - name: Test (.NET)
         run: dotnet test tests/Remembar.Tests/Remembar.Tests.csproj -c Release --no-build --blame-hang-timeout 10m --logger "trx;LogFileName=results.trx" --results-directory TestResults
+
+      # install.ps1's logic, and the release pipeline held to ASCII. Its download and manifest checks skip here (no local
+      # releases\), which leaves the hash lookup, architecture choice and parse checks.
+      # Under Windows PowerShell 5.1, which the installer has to work in. (Its own shell, not pwsh: a 5.1 child of pwsh
+      # inherits pwsh's PSModulePath and can't find Get-FileHash.)
+      - name: Test install.ps1
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\test-install.ps1
 
       - name: Upload test results
         if: failure()

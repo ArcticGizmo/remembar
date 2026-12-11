@@ -24,5 +24,6 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `remembar` in a terminal: add, list, done, snooze, open (your tasks never notice you didn't click)
 - `remembar watch --json` streams the list, one snapshot per change, for other tools to follow
 - The installer puts `remembar` on your PATH, and the uninstaller takes it back
+- A one-line PowerShell install that picks x64 or ARM64 and checks the download before running it
 
 ---

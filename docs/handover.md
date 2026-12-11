@@ -9,8 +9,9 @@ working session, and updated the same day after the second (the M5 CLI). Read `C
   - **M1 core and quick add:** the parser, reminders, the start-up summary, the quick-add palette.
   - **Installable builds:** `publish.bat` packs a Velopack Setup.exe per architecture.
   - **M2 the window and settings, M3 the strip, M4 Kanban:** done tasks, the waiting flag, search.
-  - **M5, first half:** the CLI (`remembar.com`), the control pipe, the PATH entry, and `remembar.com` in
-    `publish.bat`, `release.yml` and CI's ARM64 leg. `install.ps1` and the in-app updater are still to do.
+  - **M5, most of it:** the CLI (`remembar.com`), the control pipe, the PATH entry, `remembar.com` in
+    `publish.bat`, `release.yml` and CI's ARM64 leg, and `install.ps1` (with `tools/test-install.ps1`, run in CI).
+    The in-app updater is still to do.
 - **The version is 0.1.0 and nothing has been released yet** (no tags). Every change so far sits under
   `## [Unreleased]` in `CHANGELOG.md`. **Only the user changes the version** (`/bump-version`); see
   "Releasing".
@@ -126,8 +127,12 @@ These were built and render headless, but only the user can confirm them:
      only wires it: requests run on the UI thread via the dispatcher, and it publishes on `Store.Changed` and
      every reminder tick.
    - Ideas not built: `doing`/`reopen` verbs, `add --notes`. Perch's M6 may want `doing`.
-2. **`install.ps1`:** the one-liner, from perch (resolves the release, picks the architecture's Setup.exe,
-   verifies `SHA256SUMS.txt`), plus `tools/test-install.ps1`.
+2. **`install.ps1`: done,** ported from perch (resolves the release, picks the architecture's Setup.exe,
+   verifies `SHA256SUMS.txt`). `tools/test-install.ps1` passes 48/48 locally against the packed `releases\`.
+   - It tells people to update by running it again. When the updater lands, say "Check for updates" instead
+     (the closing lines of `Install-Remembar`, and the description block).
+   - Run its tests under Windows PowerShell 5.1, not from pwsh directly (see the note at its top).
+   - Not run for real yet: there's no GitHub release for it to find until the first tag.
 3. **In-app updates:**
    - perch's `UpdateService` with `InstallChannel` (don't self-update a portable copy) and
      `NativeBuild` (offer an emulated x64 install the switch to ARM64).
