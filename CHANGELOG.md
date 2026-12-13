@@ -7,13 +7,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-- A logo you can read at tray size (one colour, a bigger tick)
-- Settings → Claude: your Claude accounts, by name (or borrow perch's)
+---
+
+## [v0.1.1] - 2026-12-13
+
 - Link Claude Code sessions to a task, and see which are running
+- Link from a picker, or `remembar link <task> --session <id>` (`unlink` undoes it)
 - Resume a linked session in Windows Terminal, under the right account
-- Start a session from a task: pick the folder, the account and the opening prompt
+- Start a session from a task: folder, account, opening prompt
+- A `/clear` doesn't lose the link (it follows the session to its new id)
 - With perch: jump to a running session, or open one in a perch window
-- `remembar link <task> --session <id>`, and `unlink` to take it back
+- Settings → Claude: your Claude accounts, by name (or borrow perch's)
+- A logo you can read at tray size (one colour, a bigger tick)
 
 ---
 
