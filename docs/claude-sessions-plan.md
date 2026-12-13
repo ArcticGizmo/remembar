@@ -134,7 +134,11 @@ fixture trees (`ClaudeSessionsTests`), including shared `sessions/` and `project
    letters, digits and `. , - _ / \ : ( ) ' ? !`. When a launch can't happen (no claude on PATH, an unsafe account
    path, no terminal) a dialog shows why and offers to copy the command. Settled open question: the prompt is the title
    and the notes, editable before launch.
-5. Perch target and Jump, then the perch-side changes above.
+5. Perch target and Jump, then the perch-side changes above. **The perch half is scoped for perch to build on its own
+   in `../perch/docs/remembar-sessions-proposal.md`** (2026-12-13): a resume of a running session focuses it, a
+   `terminal: true` intent field (and `perch --resume <id> --terminal`), and an `action` in the pipe's reply. It also
+   records the two perch files Remembar reads (`settings.json`'s config-dir keys and `session-accounts.json`). Remembar's
+   side waits on it.
 
 ## Open questions
 
