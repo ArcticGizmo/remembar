@@ -7,6 +7,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Remembar.App.Services;
 using Remembar.Claude;
+using Remembar.Settings;
 
 namespace Remembar.App.Views;
 
@@ -56,6 +57,36 @@ internal sealed class ClaudeSettingsCard : StackPanel
         }
         if (buttons.Children.Count > 0) Children.Add(buttons);
         Children.Add(_status);
+
+        // With perch installed, a stopped session can open through it.
+        if (_shell.Sessions.PerchInstalled)
+        {
+            SessionOpener[] openers = [SessionOpener.Terminal, SessionOpener.PerchTerminal, SessionOpener.PerchWindow];
+            var opener = new ComboBox
+            {
+                ItemsSource = new[] { "Windows Terminal", "A terminal, through perch", "A perch window" },
+                SelectedIndex = Math.Max(0, Array.IndexOf(openers, _shell.Settings.OpenSessionsWith)),
+                MinWidth = 220,
+            };
+            opener.SelectionChanged += (_, _) =>
+            {
+                if (opener.SelectedIndex < 0) return;
+                _shell.Settings.OpenSessionsWith = openers[opener.SelectedIndex];
+                _shell.SaveSettings();
+            };
+            Children.Add(new Border { Height = 8 });
+            Children.Add(new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 12,
+                Children =
+                {
+                    new TextBlock { Text = "Resume a session in", VerticalAlignment = VerticalAlignment.Center, Foreground = Ui.Brush(ThemeTokens.TextPrimary) },
+                    opener,
+                },
+            });
+            Children.Add(Ui.Muted("What ▶ does on a linked session that isn't running. A running one can always be brought forward through perch.", 11.5));
+        }
     }
 
     // A name box (its default name as the placeholder), the folder, and a remove button for anything but the primary.

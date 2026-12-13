@@ -361,6 +361,9 @@ internal sealed class ItemEditor : Border
     /// <summary>For the headless renderer: the copy-the-command fallback.</summary>
     internal void PoseLaunchProblem() => _sessions?.PoseLaunchProblem();
 
+    /// <summary>For the headless renderer: a jump through perch, and its note.</summary>
+    internal void PoseJump() => _sessions?.PoseJump();
+
     /// <summary>The back link: return to the list, asking first if the title or notes hold an unsaved edit (a draft is
     /// simply dropped).</summary>
     public void Leave()

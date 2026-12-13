@@ -10,6 +10,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Remembar.App.Services;
 using Remembar.Claude;
+using Remembar.Settings;
 using Remembar.Todos;
 
 namespace Remembar.App.Views;
@@ -26,6 +27,8 @@ internal sealed class SessionsPanel : StackPanel
     private readonly string _taskId;
     private readonly ModalHost _modal;
     private readonly StackPanel _rows = new() { Spacing = 6 };
+    // What the last jump or open did ("Brought it forward."), until the next one.
+    private readonly TextBlock _note = new() { FontSize = 11.5, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private bool _resolving;
     private bool _again;
 
@@ -41,6 +44,8 @@ internal sealed class SessionsPanel : StackPanel
         ToolTip.SetTip(start, "Start a new Claude Code session for this task, in a terminal, linked from the start");
         Children.Add(Ui.Caption("Claude sessions"));
         Children.Add(_rows);
+        _note.Foreground = Ui.Brush(ThemeTokens.TextMuted);
+        Children.Add(_note);
         Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { link, start } });
     }
 
@@ -96,8 +101,21 @@ internal sealed class SessionsPanel : StackPanel
         }
 
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        bool perch = _shell.Sessions.PerchInstalled;
+        SessionOpener opener = perch ? _shell.Settings.OpenSessionsWith : SessionOpener.Terminal;
+        if (now is { Running: true } && perch)
+            actions.Children.Add(Ui.IconButton(Icons.OpenWindow, "Jump to it: perch brings its window forward", () => Perch(s, PerchTarget.Window), 15));
         if (now is { Running: false })
-            actions.Children.Add(Ui.IconButton(Icons.Doing, "Resume it in a terminal", () => Resume(s), 15));
+        {
+            actions.Children.Add(Ui.IconButton(Icons.Doing, opener switch
+            {
+                SessionOpener.PerchWindow => "Resume it in a perch window",
+                SessionOpener.PerchTerminal => "Resume it in a terminal, through perch",
+                _ => "Resume it in a terminal",
+            }, () => Resume(s, opener), 15));
+            if (perch && opener != SessionOpener.PerchWindow)
+                actions.Children.Add(Ui.IconButton(Icons.OpenWindow, "Open it in a perch window", () => Perch(s, PerchTarget.Window), 15));
+        }
         actions.Children.Add(Ui.IconButton(Icons.Close, "Unlink this session (the session itself is untouched)", () => Unlink(s.Link), 12));
         return SessionRow(name, detail, token, now is { Running: true }, actions,
             $"Session {s.Link.SessionId}\n{s.Link.Cwd}", missing: resolved && now is null);
@@ -148,10 +166,35 @@ internal sealed class SessionsPanel : StackPanel
         return row;
     }
 
-    private void Resume(LinkedSession s)
+    private void Resume(LinkedSession s, SessionOpener opener)
     {
+        if (opener != SessionOpener.Terminal)
+        {
+            Perch(s, opener == SessionOpener.PerchWindow ? PerchTarget.Window : PerchTarget.Terminal);
+            return;
+        }
         LaunchResult r = _shell.Sessions.Resume(s);
         if (r.Outcome != Remembar.Platform.LaunchOutcome.Started) ShowProblem("Couldn't resume the session", r);
+    }
+
+    // Perch brings it forward if it's running, else opens it at the target; its answer becomes the note.
+    private async void Perch(LinkedSession s, PerchTarget target)
+    {
+        _note.IsVisible = false;
+        try
+        {
+            string? note = await _shell.Sessions.OpenInPerchAsync(s, target);
+            _note.Text = note ?? "";
+            _note.IsVisible = note is not null;
+        }
+        catch (Exception ex) { Diagnostics.Swallowed(ex, "SessionsPanel.Perch"); }
+    }
+
+    /// <summary>For the headless renderer: a jump to the first running session, and its note.</summary>
+    internal void PoseJump()
+    {
+        if (_shell.Store.Get(_taskId)?.Sessions.FirstOrDefault() is { } link)
+            Perch(new LinkedSession(link, null), PerchTarget.Window);
     }
 
     // A launch that didn't happen: why, and the command to run by hand.

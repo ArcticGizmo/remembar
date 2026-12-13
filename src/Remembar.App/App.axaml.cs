@@ -94,7 +94,8 @@ public sealed class App : Application, IAppShell
         }
 
         _store = TodoStore.Load();
-        _sessions = new ClaudeSessionsService(this, PlatformServices.CreateProcessProbe(), PlatformServices.CreateClaudeLauncher());
+        _sessions = new ClaudeSessionsService(this, PlatformServices.CreateProcessProbe(), PlatformServices.CreateClaudeLauncher(),
+            PlatformServices.CreatePerch());
         _notifier = PlatformServices.CreateNotifier();
         _notifier.Activated += a => Dispatcher.UIThread.Post(() => OnNotification(a));
 

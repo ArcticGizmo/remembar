@@ -151,6 +151,20 @@ public interface IClaudeLauncher
     LaunchOutcome Launch(string cwd, string claudeArgs, string? configDir, string? prompt);
 }
 
+/// <summary>
+/// Perch, when installed: hands it a Claude session to bring forward (if running) or open (in its window or a terminal),
+/// over its control pipe, or by starting it with the request when it isn't running.
+/// </summary>
+public interface IPerch
+{
+    /// <summary>True when perch is installed (its exe was found).</summary>
+    bool IsInstalled { get; }
+
+    /// <summary>Asks perch to open <paramref name="sessionId"/> in <paramref name="cwd"/>. Blocks while perch answers (it
+    /// may wait a few seconds for its first scan), so call it off the UI thread. Never throws.</summary>
+    Remembar.Claude.PerchReply Open(string cwd, string sessionId, Remembar.Claude.PerchTarget target);
+}
+
 /// <summary>Spots a full-screen app (a game, a video, a presentation) in front, so the strip can step aside.</summary>
 public interface IFullscreenDetector
 {

@@ -12,6 +12,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Link Claude Code sessions to a task, and see which are running
 - Resume a linked session in Windows Terminal, under the right account
 - Start a session from a task: pick the folder, the account and the opening prompt
+- With perch: jump to a running session, or open one in a perch window
 - `remembar link <task> --session <id>`, and `unlink` to take it back
 
 ---

@@ -2,8 +2,8 @@
 
 Link Claude Code sessions to a task, and start new ones from it, so a task is one click from the work it's about.
 Remembar does this on its own; perch, when installed, adds what only it can do (jumping to a running terminal,
-its session window, account labels). Written 2026-12-11. Steps 1–4 built 2026-12-13 (Core, Settings → Claude, the Sessions section and `remembar link`, resume and start in a
-terminal); step 5 (the perch target and Jump) not built.
+its session window, account labels). Written 2026-12-11. All five steps built 2026-12-13 (Core, Settings → Claude, the Sessions section and `remembar link`, resume and start
+in a terminal, and perch: jump and open, against perch 0.6.27).
 
 ## What the user gets
 
@@ -139,6 +139,24 @@ fixture trees (`ClaudeSessionsTests`), including shared `sessions/` and `project
    `terminal: true` intent field (and `perch --resume <id> --terminal`), and an `action` in the pipe's reply. It also
    records the two perch files Remembar reads (`settings.json`'s config-dir keys and `session-accounts.json`). Remembar's
    side waits on it.
+
+   **Built**, against what perch shipped in 0.6.27 (which differs a little from the ask; perch's proposal is the
+   record):
+   - The request is `{"cwd","resume"}` plus `"target":"terminal"` when asked (absent means its window; a string, not the
+     `terminal: true` first proposed). The reply's `action` is focused, no-window, opened, terminal, copied or failed;
+     an unknown or missing one reads as opened (`Core/Claude/Perch.cs`, `PerchProtocol`, tested).
+   - `Platform.Windows/PerchBridge` opens `perch-control-<SID>` as perch's own CLI does (current user only,
+     identification), after `AllowSetForegroundWindow(ASFW_ANY)`. Nothing listening (1 s): it starts `perch.exe`
+     (`%LOCALAPPDATA%\Perch\current`, else on PATH; never a bare `perch`, which is perch's `.com` shim) with
+     `--resume <id> [--terminal] <cwd>` as separate arguments, and says "Asked perch to open it". It waits up to 10 s for
+     a reply (perch waits up to 5 s for its first scan).
+   - On a row, with perch installed: a running session gets "Jump to it" (perch focuses it wherever it is); a stopped
+     one gets ▶ and "Open it in a perch window". Settings → Claude → "Resume a session in" chooses what ▶ does: Windows
+     Terminal (Remembar's own launch), a terminal through perch, or a perch window. Without perch, ▶ is Remembar's.
+   - The reply becomes a short note under the sessions ("Brought it forward."). `no-window` adds nothing (perch shows
+     its own notification); a folder that's gone is caught before asking.
+   - A `/clear` is followed before asking (the section resolves links first), so a jump names the live id.
+   - Talks to the installed perch only, as it reads only the installed perch's files.
 
 ## Open questions
 

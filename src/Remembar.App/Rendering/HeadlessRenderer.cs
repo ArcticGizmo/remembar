@@ -109,6 +109,8 @@ internal static class HeadlessRenderer
         main.Editor!.PoseLaunchProblem();
         Capture(main, outDir, "main_task_launch_problem.png");
         main.Editor!.Leave();
+        main.Editor!.PoseJump();
+        Capture(main, outDir, "main_task_jump.png");
         main.Navigate(MainPage.Tasks, shell.Store.All.First(t => t.Flags.Count > 1).Id);
         main.Editor!.PosePendingTitle("Get the roofing quote signed and filed"); // ✓ / ✗ under the title
         Capture(main, outDir, "main_task_pending_title.png");
@@ -309,6 +311,9 @@ internal static class HeadlessRenderer
         public Task<IReadOnlyList<(string Folder, Remembar.Claude.ClaudeConfigDir? Account)>> RecentFoldersAsync(string taskId) =>
             Task.FromResult(Remembar.Claude.SessionText.RecentFolders(Sessions, (Store?.Get(taskId)?.Sessions ?? []).Select(s => s.Cwd)));
         public LaunchResult Resume(LinkedSession session) => new(Remembar.Platform.LaunchOutcome.Started, "");
+        public bool PerchInstalled => true;
+        public Task<string?> OpenInPerchAsync(LinkedSession session, Remembar.Claude.PerchTarget target) =>
+            Task.FromResult<string?>(Remembar.Claude.PerchProtocol.Note(new(true, "", Remembar.Claude.PerchAction.Focused)));
         public LaunchResult Start(string taskId, string folder, Remembar.Claude.ClaudeConfigDir? account, string? prompt) =>
             new(Remembar.Platform.LaunchOutcome.Started, "");
         public Task<IReadOnlyList<Remembar.Claude.ClaudeSessionInfo>> ListAsync() => Task.FromResult(Sessions);

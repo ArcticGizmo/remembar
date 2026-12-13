@@ -39,6 +39,13 @@ internal interface IClaudeSessions
     /// <summary>Resumes a session that isn't running, in its folder, under its account.</summary>
     LaunchResult Resume(LinkedSession session);
 
+    /// <summary>True when perch is installed, so its jump and open are offered.</summary>
+    bool PerchInstalled { get; }
+
+    /// <summary>Hands the session to perch: brought forward if it's running, else opened at <paramref name="target"/>.
+    /// Returns a short note for the row, or null for none.</summary>
+    Task<string?> OpenInPerchAsync(LinkedSession session, PerchTarget target);
+
     /// <summary>Starts a new session for the task: chooses its id, links it, then opens it, so it's linked before it
     /// runs and nothing has to be matched up afterwards. The link stays if the launch fails (the copied command uses the
     /// same id).</summary>
@@ -47,8 +54,21 @@ internal interface IClaudeSessions
 
 /// <summary>The real <see cref="IClaudeSessions"/>: a fresh <see cref="ClaudeSessionReader"/> per call (the config dirs
 /// can change in Settings at any time), reading on the thread pool; store writes come back to the UI thread.</summary>
-internal sealed class ClaudeSessionsService(IAppShell shell, IProcessProbe probe, IClaudeLauncher launcher) : IClaudeSessions
+internal sealed class ClaudeSessionsService(IAppShell shell, IProcessProbe probe, IClaudeLauncher launcher, IPerch perch) : IClaudeSessions
 {
+    public bool PerchInstalled => perch.IsInstalled;
+
+    public async Task<string?> OpenInPerchAsync(LinkedSession session, PerchTarget target)
+    {
+        // The id as it is now (a /clear has already been followed by ResolveAsync), and a folder perch will accept.
+        string id = session.Now?.SessionId ?? session.Link.SessionId;
+        string cwd = session.Now is { Cwd.Length: > 0 } now ? now.Cwd : session.Link.Cwd;
+        if (!ClaudeSessionReader.IsValidId(id)) return "That session's id can't be passed on.";
+        if (string.IsNullOrWhiteSpace(cwd) || !Directory.Exists(cwd)) return "Its folder isn't there any more.";
+        PerchReply reply = await Task.Run(() => perch.Open(cwd, id, target));
+        return PerchProtocol.Note(reply);
+    }
+
     private ClaudeSessionReader Reader() => new(shell.ClaudeConfigs(), probe, shell.Perch()?.Accounts);
 
     public bool SeveralAccounts => shell.ClaudeConfigs().All.Count > 1;
