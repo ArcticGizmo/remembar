@@ -7,13 +7,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-- Calendar: your tasks on their due dates, a month at a time (busy days fold into "+N more")
-- Double-click a calendar day to add a task due then (9am, before the coffee wears off)
-- Done tasks stay on the calendar, struck through, so last week still shows what you got done
-- Notes: a place for whatever comes to mind, no deadline attached
-- Notes save as you type; a blank one tidies itself away
-- The strip's new note button opens a fresh note (far from the +, so ideas don't become chores)
-- Perch can wear the strip now: its overlay's Remembar line opens quick add and new notes too (a dev Remembar pairs with a dev Perch)
+---
+
+## [v0.1.1] - 2026-12-13
+
+- Calendar: your tasks on their due dates, a month at a time
+- Busy days fold into "+N more"
+- Double-click a day for a task due then (9am, before the coffee wears off)
+- Done tasks stay on the calendar, struck through
+- Notes: for whatever comes to mind, no deadline attached
+- Notes save as you type; blank ones tidy themselves away
+- A note button on the strip (far from the +, so ideas don't become chores)
+- Perch's overlay can quick add and start a note too
 
 ---
 
