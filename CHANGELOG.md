@@ -10,6 +10,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A logo you can read at tray size (one colour, a bigger tick)
 - Settings → Claude: your Claude accounts, by name (or borrow perch's)
 - Link Claude Code sessions to a task, and see which are running
+- Resume a linked session in Windows Terminal, under the right account
+- Start a session from a task: pick the folder, the account and the opening prompt
 - `remembar link <task> --session <id>`, and `unlink` to take it back
 
 ---

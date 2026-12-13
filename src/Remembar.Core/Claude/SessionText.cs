@@ -48,6 +48,29 @@ public static class SessionText
     public static string? Folder(string cwd) =>
         Path.GetFileName(cwd.TrimEnd('\\', '/')) is { Length: > 0 } name ? name : null;
 
+    /// <summary>
+    /// The folders a new session could start in, for the Start dialog: <paramref name="preferred"/> first (the task's own
+    /// sessions' folders), then every other folder sessions ran in, most recent first; each with the account last used
+    /// there (null when none is known). Case-insensitive, trailing separators ignored.
+    /// </summary>
+    public static IReadOnlyList<(string Folder, ClaudeConfigDir? Account)> RecentFolders(
+        IEnumerable<ClaudeSessionInfo> sessions, IEnumerable<string> preferred)
+    {
+        static string Key(string p) => p.TrimEnd('\\', '/');
+        var latest = sessions.Where(s => !string.IsNullOrWhiteSpace(s.Cwd)).OrderByDescending(s => s.LastActiveUtc).ToList();
+        ClaudeConfigDir? AccountFor(string folder) =>
+            latest.FirstOrDefault(s => string.Equals(Key(s.Cwd), Key(folder), StringComparison.OrdinalIgnoreCase) && s.ConfigDir is not null)?.ConfigDir;
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<(string, ClaudeConfigDir?)>();
+        foreach (string folder in preferred.Concat(latest.Select(s => s.Cwd)))
+        {
+            if (string.IsNullOrWhiteSpace(folder) || !seen.Add(Key(folder))) continue;
+            result.Add((Key(folder), AccountFor(folder)));
+        }
+        return result;
+    }
+
     /// <summary>True when every word of <paramref name="query"/> is in the session's title, folder path, account or id
     /// (any case): the link picker's filter.</summary>
     public static bool Matches(ClaudeSessionInfo session, string? query)

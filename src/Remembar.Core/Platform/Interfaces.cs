@@ -128,6 +128,29 @@ public interface IProcessProbe
     bool IsAlive(int pid, DateTime? startedUtc);
 }
 
+/// <summary>How a terminal launch for a Claude session went.</summary>
+public enum LaunchOutcome
+{
+    Started,
+    /// <summary>The <c>claude</c> CLI isn't on PATH.</summary>
+    NoClaude,
+    /// <summary>The session's folder doesn't exist.</summary>
+    NoFolder,
+    /// <summary>The account's path or the prompt holds something that can't safely go on a command line.</summary>
+    Unsafe,
+    /// <summary>No terminal would start.</summary>
+    Failed,
+}
+
+/// <summary>Opens a terminal running Claude Code: Windows Terminal, else a console window.</summary>
+public interface IClaudeLauncher
+{
+    /// <summary>Runs <c>claude &lt;claudeArgs&gt;</c> (already-checked tokens) in <paramref name="cwd"/>, under
+    /// <paramref name="configDir"/> as <c>CLAUDE_CONFIG_DIR</c> when given, with <paramref name="prompt"/> as its opening
+    /// prompt when given.</summary>
+    LaunchOutcome Launch(string cwd, string claudeArgs, string? configDir, string? prompt);
+}
+
 /// <summary>Spots a full-screen app (a game, a video, a presentation) in front, so the strip can step aside.</summary>
 public interface IFullscreenDetector
 {

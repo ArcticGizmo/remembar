@@ -3,8 +3,10 @@ using ArcticGizmo.Avalonia.Palette;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Remembar.App.Services;
 using Remembar.Claude;
@@ -34,11 +36,12 @@ internal sealed class SessionsPanel : StackPanel
         _modal = modal;
         Spacing = 4;
         Button link = Ui.TextButton("Link a session", OpenPicker);
-        link.HorizontalAlignment = HorizontalAlignment.Left;
         ToolTip.SetTip(link, "Link a Claude Code session to this task: one that's running, or a recent one");
+        Button start = Ui.TextButton("Start a session", OpenStart);
+        ToolTip.SetTip(start, "Start a new Claude Code session for this task, in a terminal, linked from the start");
         Children.Add(Ui.Caption("Claude sessions"));
         Children.Add(_rows);
-        Children.Add(link);
+        Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { link, start } });
     }
 
     /// <summary>Repaints from the links, then again once the sessions have been read. A refresh asked for while a read is
@@ -86,12 +89,17 @@ internal sealed class SessionsPanel : StackPanel
         else
         {
             string folder = SessionText.Folder(s.Link.Cwd) ?? "";
-            detail = resolved ? $"{folder} · not on this PC any more".TrimStart(' ', '·') : folder;
+            // Started from here a moment ago: Claude writes nothing until it's up (or until the first prompt).
+            string state = DateTime.UtcNow - s.Link.LinkedUtc < TimeSpan.FromMinutes(10) ? "starting…" : "not found on this PC";
+            detail = resolved ? $"{folder} · {state}".TrimStart(' ', '·') : folder;
             token = ThemeTokens.TextFaint;
         }
 
-        Button unlink = Ui.IconButton(Icons.Close, "Unlink this session (the session itself is untouched)", () => Unlink(s.Link), 12);
-        return SessionRow(name, detail, token, now is { Running: true }, unlink,
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        if (now is { Running: false })
+            actions.Children.Add(Ui.IconButton(Icons.Doing, "Resume it in a terminal", () => Resume(s), 15));
+        actions.Children.Add(Ui.IconButton(Icons.Close, "Unlink this session (the session itself is untouched)", () => Unlink(s.Link), 12));
+        return SessionRow(name, detail, token, now is { Running: true }, actions,
             $"Session {s.Link.SessionId}\n{s.Link.Cwd}", missing: resolved && now is null);
     }
 
@@ -139,6 +147,146 @@ internal sealed class SessionsPanel : StackPanel
         ToolTip.SetTip(row, tip);
         return row;
     }
+
+    private void Resume(LinkedSession s)
+    {
+        LaunchResult r = _shell.Sessions.Resume(s);
+        if (r.Outcome != Remembar.Platform.LaunchOutcome.Started) ShowProblem("Couldn't resume the session", r);
+    }
+
+    // A launch that didn't happen: why, and the command to run by hand.
+    private void ShowProblem(string title, LaunchResult r)
+    {
+        string why = r.Outcome switch
+        {
+            Remembar.Platform.LaunchOutcome.NoClaude => "The claude command isn't on your PATH. Install Claude Code, or run the command below yourself.",
+            Remembar.Platform.LaunchOutcome.NoFolder => "Its folder isn't there any more.",
+            Remembar.Platform.LaunchOutcome.Unsafe => "The account's folder has characters that can't safely go on a command line. Run the command below yourself.",
+            _ => "No terminal would open. Run the command below yourself.",
+        };
+        var body = new StackPanel { Spacing = 8, Children = { Ui.Muted(why, 12.5) } };
+        var buttons = new List<Control>();
+        if (r.CopyText.Length > 0 && r.Outcome != Remembar.Platform.LaunchOutcome.NoFolder)
+        {
+            body.Children.Add(new SelectableTextBlock
+            {
+                Text = r.CopyText,
+                FontFamily = new FontFamily("Cascadia Mono, Consolas, monospace"),
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = Ui.Brush(ThemeTokens.TextPrimary),
+            });
+            buttons.Add(Ui.TextButton("Copy command", () =>
+            {
+                _ = TopLevel.GetTopLevel(this)?.Clipboard?.SetTextAsync(r.CopyText);
+                _modal.Close();
+            }, accent: true));
+        }
+        buttons.Insert(0, Ui.TextButton("Close", () => _modal.Close()));
+        _modal.Open(title, body, buttons, Refresh);
+    }
+
+    // ── Start ─────────────────────────────────────────────────────────────────────────────────────────────
+
+    /// <summary>The "Start a session" modal: a folder (recent ones first, or browse), an account (the one last used in
+    /// that folder), and an opening prompt seeded from the task, which can be edited or cleared.</summary>
+    public void OpenStart() => _ = OpenStartAsync();
+
+    internal async Task OpenStartAsync()
+    {
+        if (_shell.Store.Get(_taskId) is not { } task) return;
+        Remembar.Claude.ClaudeConfigSet set = _shell.Sessions.Accounts();
+        var folders = new List<(string Folder, ClaudeConfigDir? Account)>();
+        var folder = new ComboBox { MinWidth = 300, MaxWidth = 340, PlaceholderText = "Looking for folders…" };
+        var account = new ComboBox
+        {
+            ItemsSource = set.All.Select(d => d.DisplayName).ToList(),
+            SelectedIndex = 0,
+            MinWidth = 200,
+            IsEnabled = !set.IsPinned && set.All.Count > 1,
+        };
+        var prompt = new TextBox
+        {
+            Text = ClaudeCommand.SafePrompt(ClaudeCommand.SeedPrompt(task.Title, task.Notes)) ?? "",
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            MinHeight = 70,
+            MaxHeight = 140,
+            PlaceholderText = "No opening prompt: Claude waits for you",
+        };
+        var error = new TextBlock { FontSize = 12, Foreground = Ui.Brush(ThemeTokens.Danger), TextWrapping = TextWrapping.Wrap, IsVisible = false };
+
+        void ShowFolders()
+        {
+            folder.ItemsSource = folders.Select(f => f.Folder).ToList();
+            folder.PlaceholderText = folders.Count == 0 ? "Choose a folder…" : null;
+            if (folders.Count > 0 && folder.SelectedIndex < 0) folder.SelectedIndex = 0;
+        }
+        folder.SelectionChanged += (_, _) =>
+        {
+            // The account last used in that folder, else the primary.
+            if (folder.SelectedIndex < 0 || folder.SelectedIndex >= folders.Count || !account.IsEnabled) return;
+            ClaudeConfigDir? used = folders[folder.SelectedIndex].Account;
+            int i = used is null ? 0 : set.All.ToList().FindIndex(d => string.Equals(d.RealRoot, used.RealRoot, StringComparison.OrdinalIgnoreCase));
+            account.SelectedIndex = Math.Max(0, i);
+        };
+
+        async void Browse()
+        {
+            try
+            {
+                if (TopLevel.GetTopLevel(this)?.StorageProvider is not { CanPickFolder: true } storage) return;
+                var picked = await storage.OpenFolderPickerAsync(new Avalonia.Platform.Storage.FolderPickerOpenOptions { Title = "Where should the session run?" });
+                if (picked.FirstOrDefault()?.TryGetLocalPath() is not { } path) return;
+                path = path.TrimEnd('\\', '/');
+                int known = folders.FindIndex(f => string.Equals(f.Folder, path, StringComparison.OrdinalIgnoreCase));
+                if (known < 0) { folders.Insert(0, (path, (ClaudeConfigDir?)null)); known = 0; }
+                ShowFolders();
+                folder.SelectedIndex = known;
+            }
+            catch (Exception ex) { Diagnostics.Swallowed(ex, "SessionsPanel.Browse"); }
+        }
+
+        void Go()
+        {
+            if (folder.SelectedIndex < 0 || folder.SelectedIndex >= folders.Count)
+            {
+                error.Text = "Choose the folder it should run in.";
+                error.IsVisible = true;
+                return;
+            }
+            ClaudeConfigDir dir = set.All[Math.Max(0, account.SelectedIndex)];
+            LaunchResult r = _shell.Sessions.Start(_taskId, folders[folder.SelectedIndex].Folder, dir, prompt.Text);
+            _modal.Close();
+            if (r.Outcome != Remembar.Platform.LaunchOutcome.Started) ShowProblem("Couldn't start the session", r);
+        }
+
+        var body = new StackPanel
+        {
+            Spacing = 6,
+            Children =
+            {
+                Ui.Caption("Folder"),
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { folder, Ui.TextButton("Browse…", Browse) } },
+                Ui.Caption("Account"),
+                account,
+                Ui.Caption("Opening prompt"),
+                prompt,
+                Ui.Muted("It opens in Windows Terminal and is linked to this task straight away. Quotes, % and ; are left out of the prompt, so nothing on the command line can misread it.", 11.5),
+                error,
+            },
+        };
+        _modal.Open("Start a Claude session", body,
+            [Ui.TextButton("Cancel", () => _modal.Close()), Ui.TextButton("Start", Go, accent: true)], Refresh);
+
+        try { folders.AddRange(await _shell.Sessions.RecentFoldersAsync(_taskId)); }
+        catch (Exception ex) { Diagnostics.Swallowed(ex, "SessionsPanel.OpenStart"); }
+        if (_modal.IsOpen) ShowFolders();
+    }
+
+    /// <summary>For the headless renderer: the fallback shown when there's no claude on PATH.</summary>
+    internal void PoseLaunchProblem() => ShowProblem("Couldn't resume the session", new LaunchResult(Remembar.Platform.LaunchOutcome.NoClaude,
+        ClaudeCommand.CopyText(@"C:\work\remembar", "--resume aaaaaaaa-1111-4111-8111-111111111111", @"C:\Users\you\.claude-envs\envs\work")));
 
     private void Unlink(SessionLink link)
     {

@@ -355,6 +355,12 @@ internal sealed class ItemEditor : Border
     /// <summary>For the headless renderer: the "Link a session" picker, filtered.</summary>
     internal void PoseLinkPicker(string? filter = null) => _ = _sessions?.OpenPickerAsync(filter);
 
+    /// <summary>For the headless renderer: the "Start a session" dialog.</summary>
+    internal void PoseStartSession() => _ = _sessions?.OpenStartAsync();
+
+    /// <summary>For the headless renderer: the copy-the-command fallback.</summary>
+    internal void PoseLaunchProblem() => _sessions?.PoseLaunchProblem();
+
     /// <summary>The back link: return to the list, asking first if the title or notes hold an unsaved edit (a draft is
     /// simply dropped).</summary>
     public void Leave()

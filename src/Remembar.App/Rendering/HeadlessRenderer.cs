@@ -103,6 +103,12 @@ internal static class HeadlessRenderer
         main.Editor!.PoseLinkPicker("perch");
         Capture(main, outDir, "main_task_link_picker_filtered.png");
         main.Editor!.Leave();
+        main.Editor!.PoseStartSession();
+        Capture(main, outDir, "main_task_start_session.png");
+        main.Editor!.Leave();
+        main.Editor!.PoseLaunchProblem();
+        Capture(main, outDir, "main_task_launch_problem.png");
+        main.Editor!.Leave();
         main.Navigate(MainPage.Tasks, shell.Store.All.First(t => t.Flags.Count > 1).Id);
         main.Editor!.PosePendingTitle("Get the roofing quote signed and filed"); // ✓ / ✗ under the title
         Capture(main, outDir, "main_task_pending_title.png");
@@ -232,7 +238,9 @@ internal static class HeadlessRenderer
         TodoItem strip = store.Add("Strip snap preview flickers on the top edge", today.AddDays(3));
         store.SetStage(strip.Id, TaskStage.Doing);
         store.LinkSession(strip.Id, FakeSessions.Sessions[0].ToLink());
+        store.LinkSession(strip.Id, FakeSessions.Sessions[3].ToLink()); // stopped: it can be resumed
         store.LinkSession(strip.Id, new SessionLink { SessionId = "99999999-0000-4000-8000-000000000000", Cwd = @"C:\work\remembar", Title = "First go at the ghost window" });
+        store.Update(strip.Id, t => t.Sessions[^1].LinkedUtc = DateTime.UtcNow.AddDays(-20)); // long gone, not "starting"
         foreach (string done in (string[])["Water the plants", "Pay the power bill", "Reply to Sam"])
             store.SetCompleted(store.Add(done).Id, true);
         // An old one: done a week ago, so it's off the board's Done column but still found by search.
@@ -296,6 +304,13 @@ internal static class HeadlessRenderer
         ];
 
         public bool SeveralAccounts => true;
+        public Remembar.Claude.ClaudeConfigSet Accounts() => Remembar.Claude.ClaudeConfigSet.Build(null, @"C:\Users\you",
+            [Work.Root, Personal.Root], p => p, [new Remembar.Claude.ConfigDirLabel { Path = Work.Root, Label = "Work" }]);
+        public Task<IReadOnlyList<(string Folder, Remembar.Claude.ClaudeConfigDir? Account)>> RecentFoldersAsync(string taskId) =>
+            Task.FromResult(Remembar.Claude.SessionText.RecentFolders(Sessions, (Store?.Get(taskId)?.Sessions ?? []).Select(s => s.Cwd)));
+        public LaunchResult Resume(LinkedSession session) => new(Remembar.Platform.LaunchOutcome.Started, "");
+        public LaunchResult Start(string taskId, string folder, Remembar.Claude.ClaudeConfigDir? account, string? prompt) =>
+            new(Remembar.Platform.LaunchOutcome.Started, "");
         public Task<IReadOnlyList<Remembar.Claude.ClaudeSessionInfo>> ListAsync() => Task.FromResult(Sessions);
         public Remembar.Claude.SessionLookup Find(SessionLink link) => new(Sessions.FirstOrDefault(s => s.SessionId == link.SessionId));
 

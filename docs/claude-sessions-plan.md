@@ -2,8 +2,8 @@
 
 Link Claude Code sessions to a task, and start new ones from it, so a task is one click from the work it's about.
 Remembar does this on its own; perch, when installed, adds what only it can do (jumping to a running terminal,
-its session window, account labels). Written 2026-12-11. Steps 1 (Core), 2 (Settings → Claude) and 3 (the Sessions section, `remembar link`) built 2026-12-13; Open and
-Start (4, 5) not built.
+its session window, account labels). Written 2026-12-11. Steps 1–4 built 2026-12-13 (Core, Settings → Claude, the Sessions section and `remembar link`, resume and start in a
+terminal); step 5 (the perch target and Jump) not built.
 
 ## What the user gets
 
@@ -123,7 +123,17 @@ fixture trees (`ClaudeSessionsTests`), including shared `sessions/` and `project
    PC; it's snapshotted like a pick) and `remembar unlink <task> --session <id or its start>`. A session doesn't yet
    know its own id to link itself; a hook or a slash command that passes it is the natural next step.
    `TaskLine` (the `--json` contract) doesn't carry sessions yet; add a field when perch wants them.
-4. Open and Start, terminal target (works without perch).
+4. **Built.** Resume and Start, in a terminal (works without perch). A stopped session's row has ▶ (resume): a Windows
+   Terminal tab running `cmd /k`, falling back to a console window, in its folder under its account (as found now,
+   else as linked; the primary is inherited, not pinned). A running one has no button yet: jumping to it is step 5.
+   "Start a session" asks for a folder (the task's own folders, then recent ones, or Browse), the account (the one last
+   used there), and an opening prompt seeded with the title and notes, editable or clearable. It picks the id, links,
+   then launches. Command lines are perch's, ported with its security rules (`Core/Claude/ClaudeCommand`, tested):
+   `claude` and `wt` are absolute paths found on PATH (`ExecutableSearch`, never the folder the terminal opens in), the
+   id is a checked token, an account path with `% " ; & | < > ^` refuses the launch, and the prompt is cut down to
+   letters, digits and `. , - _ / \ : ( ) ' ? !`. When a launch can't happen (no claude on PATH, an unsafe account
+   path, no terminal) a dialog shows why and offers to copy the command. Settled open question: the prompt is the title
+   and the notes, editable before launch.
 5. Perch target and Jump, then the perch-side changes above.
 
 ## Open questions
