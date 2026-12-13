@@ -22,6 +22,14 @@ internal static class DevChrome
 
     public static readonly Color Pink = Color.FromRgb(0xFF, 0x2D, 0x9B);
 
+    /// <summary>TEMPORARY, while the new logo is being tried out: a dev build shows the real icon colours instead of
+    /// the pink tint. Set back to true afterwards. (The strip's pink border still marks a dev build.)</summary>
+    private static readonly bool TintIcons = false;
+
+    /// <summary>The strip's border on a dev build, so a dev strip and an installed one side by side can be told apart.
+    /// Null on a release build (keep the theme's border).</summary>
+    public static IBrush? StripBorder => Active ? new SolidColorBrush(Pink) : null;
+
     private static readonly Uri PngUri = new("avares://remembar/Assets/icon.png");
     private static readonly Uri IcoUri = new("avares://remembar/Assets/icon.ico");
     private static readonly Uri TrayUri = new("avares://remembar/Assets/tray.png");
@@ -29,7 +37,7 @@ internal static class DevChrome
     /// <summary>A window icon: the tinted PNG on a dev build, the multi-resolution <c>.ico</c> otherwise.</summary>
     public static WindowIcon AppWindowIcon()
     {
-        if (!Active) return new WindowIcon(AssetLoader.Open(IcoUri));
+        if (!Active || !TintIcons) return new WindowIcon(AssetLoader.Open(IcoUri));
         return new WindowIcon(Tint(new Bitmap(AssetLoader.Open(PngUri)), Pink));
     }
 
@@ -38,7 +46,7 @@ internal static class DevChrome
     public static WindowIcon TrayIcon()
     {
         var src = new Bitmap(AssetLoader.Open(TrayUri));
-        return new WindowIcon(Active ? Tint(src, Pink) : src);
+        return new WindowIcon(Active && TintIcons ? Tint(src, Pink) : src);
     }
 
     // Blend every non-transparent pixel toward `target`, keeping its alpha. The decoded PNG is Bgra8888

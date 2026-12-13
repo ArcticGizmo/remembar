@@ -79,7 +79,7 @@ internal sealed class StripWindow : Window
         _frame = new Border
         {
             Background = Ui.Brush(ThemeTokens.Overlay),
-            BorderBrush = Ui.Brush(ThemeTokens.Border),
+            BorderBrush = DevChrome.StripBorder ?? Ui.Brush(ThemeTokens.Border), // pink on a dev build
             Cursor = new Cursor(StandardCursorType.Hand),
         };
         Content = _frame;
@@ -119,12 +119,13 @@ internal sealed class StripWindow : Window
             StripEdge.Top => new CornerRadius(0, 0, 10, 10),
             _ => new CornerRadius(10, 10, 0, 0),
         };
+        double b = DevChrome.Active ? 2 : 1; // a dev build's pink border is thick enough to spot
         _frame.BorderThickness = edge switch
         {
-            StripEdge.Right => new Thickness(1, 1, 0, 1),
-            StripEdge.Left => new Thickness(0, 1, 1, 1),
-            StripEdge.Top => new Thickness(1, 0, 1, 1),
-            _ => new Thickness(1, 1, 1, 0),
+            StripEdge.Right => new Thickness(b, b, 0, b),
+            StripEdge.Left => new Thickness(0, b, b, b),
+            StripEdge.Top => new Thickness(b, 0, b, b),
+            _ => new Thickness(b, b, b, 0),
         };
         _frame.Child = Build(flat);
         SetCounts(_counts);
