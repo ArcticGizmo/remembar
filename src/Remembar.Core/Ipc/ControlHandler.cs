@@ -35,6 +35,12 @@ public sealed class ControlHandler
     /// <summary><c>open</c>: show the main window, at a task when given one. Null (headless, tests) refuses.</summary>
     public Action<string?>? OpenWindow { get; set; }
 
+    /// <summary><c>quick-add</c>: open the palette. Null (headless, tests) refuses.</summary>
+    public Action? ShowQuickAdd { get; set; }
+
+    /// <summary><c>note</c>: open Notes with a new note. Null (headless, tests) refuses.</summary>
+    public Action? NewNote { get; set; }
+
     /// <summary>A task was done from the CLI: withdraw any reminder toast still showing for it.</summary>
     public Action<string>? ItemGone { get; set; }
 
@@ -57,6 +63,8 @@ public sealed class ControlHandler
         ControlRequest.Open => Open(request.Text),
         ControlRequest.Link => Link(request.Text, request.Session),
         ControlRequest.Unlink => Unlink(request.Text, request.Session),
+        ControlRequest.QuickAdd => Show(ShowQuickAdd),
+        ControlRequest.Note => Show(NewNote),
         _ => ControlResponse.Failure(ExitCode.BadUsage, $"Unknown command '{request.Command}'."),
     };
 
@@ -102,6 +110,14 @@ public sealed class ControlHandler
         CultureInfo culture = _culture();
         string untilText = $"{DueFormat.Day(DateOnly.FromDateTime(until), DateOnly.FromDateTime(NowLocal), culture).ToLowerFirst()} {DueFormat.Time(TimeOnly.FromDateTime(until), culture)}";
         return ControlResponse.Success(LineOf(item), $"until {untilText}");
+    }
+
+    // The strip's buttons, for perch's copy of the strip: open a window, nothing to say back.
+    private static ControlResponse Show(Action? show)
+    {
+        if (show is null) return ControlResponse.Failure(ExitCode.Failed, "This Remembar can't open windows.");
+        show();
+        return ControlResponse.Success();
     }
 
     private ControlResponse Open(string? target)

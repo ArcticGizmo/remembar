@@ -13,6 +13,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Notes: a place for whatever comes to mind, no deadline attached
 - Notes save as you type; a blank one tidies itself away
 - The strip's new note button opens a fresh note (far from the +, so ideas don't become chores)
+- Perch can wear the strip now: its overlay's Remembar line opens quick add and new notes too (a dev Remembar pairs with a dev Perch)
 
 ---
 

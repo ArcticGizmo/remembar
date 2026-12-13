@@ -141,6 +141,8 @@ public sealed class App : Application, IAppShell
         var handler = new ControlHandler(_store!, () => _settings, TimeProvider.System, () => CultureInfo.CurrentCulture, AppVersion)
         {
             OpenWindow = id => OpenWindow(MainPage.Tasks, id),
+            ShowQuickAdd = ShowPalette,
+            NewNote = OpenNewNote,
             ItemGone = ItemGone,
             FindSession = link => _sessions!.Find(link),
         };

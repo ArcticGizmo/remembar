@@ -205,7 +205,11 @@ tests/Remembar.Tests           xUnit over Core and the CLI
   running one or open it in a perch window. Settings → Claude names the accounts (or imports perch's).
 - **Calendar and Notes:** built (2026-12-13), between M5 and M6. A Calendar tab (a month of tasks on their due
   dates) and a Notes tab (free-text notes, apart from the tasks), with a note button at the strip's start.
-- **M6 Perch integration:** next, not started. Needs a perch-side plan, mirroring `perch/docs/sprig-integration-plan.md`:
+- **M6 Perch integration:** started (2026-12-13). Perch's first slice is its plan, `perch/docs/remembar-integration-plan.md`:
+  a one-line strip in perch's overlay (the logo, then this strip's controls), fed by perch's own `watch` connection
+  to the control pipe (not the CLI), with two new pipe commands for its buttons, `quick-add` and `note`. A dev perch
+  talks to a dev Remembar. Still to do from the list below: hiding Remembar's strip, and the to-do handover.
+  The original outline:
    - perch runs one long-lived `remembar watch --json` child and folds its lines into a status
      (`RemembarStatusFold`, tested from NDJSON fixtures)
    - a collapsible overlay section, `OverlaySection.Remembar`, separate from perch's own Todo strip

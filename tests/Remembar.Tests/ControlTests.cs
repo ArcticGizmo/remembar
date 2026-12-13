@@ -266,6 +266,19 @@ public sealed class ControlHandlerTests : IDisposable
     }
 
     [Fact]
+    public void Quick_add_and_note_open_their_windows()
+    {
+        Assert.Equal(ExitCode.Failed, Send(ControlRequest.QuickAdd).Code);
+        Assert.Equal(ExitCode.Failed, Send(ControlRequest.Note).Code);
+        int palettes = 0, notes = 0;
+        Handler.ShowQuickAdd = () => palettes++;
+        Handler.NewNote = () => notes++;
+        Assert.True(Send(ControlRequest.QuickAdd).Ok);
+        Assert.True(Send(ControlRequest.Note).Ok);
+        Assert.Equal((1, 1), (palettes, notes));
+    }
+
+    [Fact]
     public void Ping_answers_with_the_version() => Assert.Equal("9.9.9", Send(ControlRequest.Ping).Version);
 
     [Fact]
