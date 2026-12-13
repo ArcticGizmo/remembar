@@ -151,6 +151,14 @@ public sealed class App : Application, IAppShell
     string IAppShell.DataFolder => StateDirectory.Path;
     IUpdater IAppShell.Updates => _updates!;
 
+    Remembar.Claude.ClaudeConfigSet IAppShell.ClaudeConfigs() => Remembar.Claude.ClaudeConfigSet.Build(
+        Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR"),
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+        _settings.ClaudeConfigDirs, labels: _settings.ClaudeConfigLabels);
+
+    Remembar.Claude.PerchClaudeConfig? IAppShell.Perch() => Remembar.Claude.PerchClaudeConfig.Load(
+        Remembar.Claude.PerchClaudeConfig.FolderIn(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)));
+
     public event Action? SettingsChanged;
 
     public void SaveSettings()

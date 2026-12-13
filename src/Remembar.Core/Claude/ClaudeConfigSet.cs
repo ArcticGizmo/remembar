@@ -1,9 +1,14 @@
 namespace Remembar.Claude;
 
 /// <summary>One Claude Code config dir (an account): its root, and the root with links resolved, which is how two
-/// spellings of one folder are told to be the same.</summary>
-public sealed record ClaudeConfigDir(string Root, string RealRoot, bool IsPrimary)
+/// spellings of one folder are told to be the same. <paramref name="Label"/> is the user's name for it, if any.</summary>
+public sealed record ClaudeConfigDir(string Root, string RealRoot, bool IsPrimary, string? Label = null)
 {
+    /// <summary>What to call it: its label, else "Primary" or its folder's name.</summary>
+    public string DisplayName => !string.IsNullOrWhiteSpace(Label) ? Label!
+        : IsPrimary ? "Primary"
+        : Path.GetFileName(Root) is { Length: > 0 } name ? name : Root;
+
     /// <summary><c>sessions/</c>: the live registry, one <c>&lt;pid&gt;.json</c> per running session, plus the
     /// <c>&lt;id&gt;.configdir</c> markers perch's hook writes.</summary>
     public string SessionsDir => Path.Combine(Root, "sessions");
@@ -39,25 +44,38 @@ public sealed class ClaudeConfigSet
     /// <param name="envConfigDir">The <c>CLAUDE_CONFIG_DIR</c> value, or null.</param>
     /// <param name="home">The user profile folder.</param>
     /// <param name="declared">Folders the user added in Settings.</param>
+    /// <param name="labels">The user's names for dirs, keyed by real path.</param>
     /// <param name="resolveReal">Follows links to the real folder (the test seam; <see cref="ResolveRealPath"/> by default).</param>
     public static ClaudeConfigSet Build(string? envConfigDir, string home, IEnumerable<string> declared,
-        Func<string, string>? resolveReal = null)
+        Func<string, string>? resolveReal = null, IEnumerable<ConfigDirLabel>? labels = null)
     {
         resolveReal ??= ResolveRealPath;
+        var named = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (ConfigDirLabel l in labels ?? [])
+            if (!string.IsNullOrWhiteSpace(l.Path) && !string.IsNullOrWhiteSpace(l.Label)) named[Clean(resolveReal(Clean(l.Path)))] = l.Label.Trim();
+        ClaudeConfigDir Dir(string root, bool primary)
+        {
+            string real = Clean(resolveReal(root));
+            return new ClaudeConfigDir(root, real, primary, named.GetValueOrDefault(real));
+        }
+
         bool pinned = !string.IsNullOrWhiteSpace(envConfigDir);
-        string primaryRoot = Clean(pinned ? envConfigDir! : Path.Combine(home, ".claude"));
-        var all = new List<ClaudeConfigDir> { new(primaryRoot, Clean(resolveReal(primaryRoot)), true) };
+        var all = new List<ClaudeConfigDir> { Dir(Clean(pinned ? envConfigDir! : Path.Combine(home, ".claude")), true) };
         if (!pinned)
         {
             foreach (string root in declared.Where(d => !string.IsNullOrWhiteSpace(d)).Select(Clean))
             {
-                string real = Clean(resolveReal(root));
-                if (all.Any(d => Same(d.RealRoot, real))) continue;
-                all.Add(new ClaudeConfigDir(root, real, false));
+                ClaudeConfigDir dir = Dir(root, false);
+                if (all.Any(d => Same(d.RealRoot, dir.RealRoot))) continue;
+                all.Add(dir);
             }
         }
         return new ClaudeConfigSet(all, pinned, resolveReal);
     }
+
+    /// <summary><paramref name="path"/> tidied (full, no trailing separator) and with links resolved: the key a label is
+    /// stored under.</summary>
+    public string RealKey(string path) => Real(Clean(path));
 
     /// <summary>The real folder behind <paramref name="path"/>, following symlinks and junctions; the path itself when
     /// it isn't a link or can't be read.</summary>

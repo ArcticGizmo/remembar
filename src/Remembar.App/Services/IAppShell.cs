@@ -27,6 +27,12 @@ internal interface IAppShell
     /// <summary>The in-app updater, for Settings → About.</summary>
     IUpdater Updates { get; }
 
+    /// <summary>The Claude Code config dirs (accounts) as the settings and <c>CLAUDE_CONFIG_DIR</c> have them now.</summary>
+    Remembar.Claude.ClaudeConfigSet ClaudeConfigs();
+
+    /// <summary>What perch knows about Claude config dirs, or null when perch isn't installed. Read fresh each call.</summary>
+    Remembar.Claude.PerchClaudeConfig? Perch();
+
     /// <summary>Persists <see cref="Settings"/> and applies what changed (theme, reminder schedule, labels), then
     /// raises <see cref="SettingsChanged"/>.</summary>
     void SaveSettings();

@@ -2,7 +2,7 @@
 
 Link Claude Code sessions to a task, and start new ones from it, so a task is one click from the work it's about.
 Remembar does this on its own; perch, when installed, adds what only it can do (jumping to a running terminal,
-its session window, account labels). Written 2026-12-11. Step 1 (Core) built 2026-12-13; the rest not built.
+its session window, account labels). Written 2026-12-11. Steps 1 (Core) and 2 (Settings → Claude) built 2026-12-13; the rest not built.
 
 ## What the user gets
 
@@ -109,7 +109,11 @@ fixture trees (`ClaudeSessionsTests`), including shared `sessions/` and `project
 
 1. **Built.** Core: `SessionLink` and the history entries (linked, unlinked; a rebind is quiet); the reader (config
    dirs, dedup, attribution, running, `/clear` rebind), with fixture tests.
-2. Settings → Claude: declared config dirs, labels, "Import from perch".
+2. **Built.** Settings → Claude: the config dirs (primary first, can't be removed), a name for each, "Add a folder…",
+   and "Import from perch", which copies perch's `DeclaredConfigDirs` and `ConfigDirLabels` into Remembar's settings
+   (`ClaudeConfigDirs`, `ClaudeConfigLabels`) and never writes perch's files. Perch's `session-accounts.json` isn't
+   imported: the reader consults it live as the last word on a shared folder (after the hook's marker), which took
+   the real machine from 5 to 48 of 52 sessions with an account.
 3. The Sessions section: link, unlink and list, with running state. CLI: `remembar link <task> --session <id>`, so
    a session can link itself.
 4. Open and Start, terminal target (works without perch).

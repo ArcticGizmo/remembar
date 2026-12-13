@@ -117,7 +117,7 @@ internal static class HeadlessRenderer
 
         // Settings → About's updater, tall enough to show the card: found, running, and an x64 copy on ARM64 with a
         // local test feed and a failed check.
-        var about = new MainWindow(shell) { Height = 1500 };
+        var about = new MainWindow(shell) { Height = 1900 };
         about.Show();
         shell.FakeUpdates.Pose(pending: "0.2.0", checkedAt: DateTime.Today.AddHours(10).AddMinutes(42));
         about.Navigate(MainPage.Settings);
@@ -229,11 +229,26 @@ internal static class HeadlessRenderer
     private sealed class RenderShell(TodoStore store) : IAppShell
     {
         public TodoStore Store { get; } = store;
-        public AppSettings Settings { get; } = new();
+        public AppSettings Settings { get; } = new()
+        {
+            ClaudeConfigDirs = [@"C:\Users\you\.claude-envs\envs\work", @"C:\Users\you\.claude-envs\envs\personal"],
+            ClaudeConfigLabels = [new Remembar.Claude.ConfigDirLabel { Path = @"C:\Users\you\.claude-envs\envs\work", Label = "Work" }],
+        };
         public IStartupManager Startup { get; } = new NoStartup();
         public string DataFolder => StateDirectory.Path;
         public FakeUpdater FakeUpdates { get; } = new();
         public IUpdater Updates => FakeUpdates;
+
+        // Two accounts besides the primary, one named, and perch installed with one more to import. Made-up paths: the
+        // render never looks at the real ~/.claude.
+        private const string Home = @"C:\Users\you";
+        public Remembar.Claude.ClaudeConfigSet ClaudeConfigs() =>
+            Remembar.Claude.ClaudeConfigSet.Build(null, Home, Settings.ClaudeConfigDirs, p => p, Settings.ClaudeConfigLabels);
+        public Remembar.Claude.PerchClaudeConfig? Perch() => new()
+        {
+            ConfigDirs = [Home + @"\.claude-envs\envs\client"],
+            Labels = [new Remembar.Claude.ConfigDirLabel { Path = Home + @"\.claude-envs\envs\client", Label = "Client" }],
+        };
         public event Action? SettingsChanged;
         public void SaveSettings() => SettingsChanged?.Invoke();
         public bool TrySetHotkey(HotkeyChord chord) { Settings.QuickAddHotkey = chord; return true; }

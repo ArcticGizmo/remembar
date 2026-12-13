@@ -41,12 +41,14 @@ public sealed record SessionLookup(ClaudeSessionInfo? Session, string? ReboundFr
 /// (a recycled pid is somebody else).</para>
 /// <para><b>The account</b> is the dir whose <c>sessions/</c> holds the registry file, else whose <c>projects/</c> holds
 /// the transcript. When that folder is shared by several accounts, the <c>&lt;id&gt;.configdir</c> marker perch's hook
-/// writes settles it; failing that it's unknown.</para>
+/// writes settles it (only while the session runs), then perch's record of where each session ran
+/// (<paramref name="knownAccounts"/>, <see cref="PerchClaudeConfig.Accounts"/>); failing both it's unknown.</para>
 /// <para><b>A <c>/clear</c></b> keeps the process and gives it a new session id; nothing on disk links the two. A link
 /// remembers the process it was last seen in (<see cref="SessionLink.Pid"/>), so a running session in that same process
 /// under another id is the one it became (<see cref="Find"/>).</para>
 /// </remarks>
-public sealed class ClaudeSessionReader(ClaudeConfigSet set, IProcessProbe probe)
+public sealed class ClaudeSessionReader(ClaudeConfigSet set, IProcessProbe probe,
+    IReadOnlyDictionary<string, string>? knownAccounts = null)
 {
     private const int HeadLines = 64;
     private const int TailBytes = 128 * 1024;
@@ -134,7 +136,8 @@ public sealed class ClaudeSessionReader(ClaudeConfigSet set, IProcessProbe probe
             bool alive = probe.IsAlive((int)pid, started is { } s ? DateTimeOffset.FromUnixTimeMilliseconds(s).UtcDateTime : null);
 
             TranscriptFile? transcript = FindTranscript(id!, cwd);
-            ClaudeConfigDir? account = owners.Count == 1 ? owners[0] : set.ForRoot(ReadMarker(Path.Combine(folder, id + ".configdir")));
+            ClaudeConfigDir? account = owners.Count == 1 ? owners[0]
+                : set.ForRoot(ReadMarker(Path.Combine(folder, id + ".configdir"))) ?? Known(id!);
             DateTime last = Max(updated is { } u ? DateTimeOffset.FromUnixTimeMilliseconds(u).UtcDateTime : DateTime.MinValue,
                 transcript?.LastWriteUtc ?? DateTime.MinValue);
             string? title = (transcript is null ? null : ReadTitle(transcript.Path)) ?? Blank(Str(root, "name"));
@@ -193,10 +196,13 @@ public sealed class ClaudeSessionReader(ClaudeConfigSet set, IProcessProbe probe
 
     private ClaudeSessionInfo FromTranscript(TranscriptFile t, bool running)
     {
-        ClaudeConfigDir? account = t.Owners.Count == 1 ? t.Owners[0] : MarkedAccount(t.SessionId);
+        ClaudeConfigDir? account = t.Owners.Count == 1 ? t.Owners[0] : MarkedAccount(t.SessionId) ?? Known(t.SessionId);
         return new ClaudeSessionInfo(t.SessionId, ReadCwd(t.Path) ?? "", ReadTitle(t.Path), account, running, null, null,
             t.LastWriteUtc, t.Path);
     }
+
+    private ClaudeConfigDir? Known(string sessionId) =>
+        knownAccounts is not null && knownAccounts.TryGetValue(sessionId, out string? root) ? set.ForRoot(root) : null;
 
     // A shared projects/ can't say whose a transcript is; the hook's marker, in whichever sessions/ it went to, can.
     private ClaudeConfigDir? MarkedAccount(string sessionId)

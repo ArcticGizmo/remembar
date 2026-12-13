@@ -42,6 +42,13 @@ public sealed class AppSettings
     /// <summary>A newer version the updater found and hasn't applied yet, so the tray and Settings still offer it
     /// after a restart, and its notification isn't shown twice. Null when none is waiting.</summary>
     public string? PendingUpdateVersion { get; set; }
+
+    /// <summary>Claude Code config dirs (accounts) to find sessions in besides the primary (<c>~/.claude</c>), as the user
+    /// added them in Settings → Claude. Ignored while <c>CLAUDE_CONFIG_DIR</c> pins the set to one dir.</summary>
+    public List<string> ClaudeConfigDirs { get; set; } = [];
+
+    /// <summary>The user's names for Claude config dirs, keyed by real path.</summary>
+    public List<Claude.ConfigDirLabel> ClaudeConfigLabels { get; set; } = [];
 }
 
 /// <summary>Loads and saves <see cref="AppSettings"/>. Best-effort: a missing or corrupt file yields defaults.</summary>

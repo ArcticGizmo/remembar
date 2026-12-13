@@ -257,6 +257,92 @@ public sealed class ClaudeSessionsTests : IDisposable
         Assert.Empty(Reader(Set(Path.Combine(_root, "nowhere"))).List());
     }
 
+    [Fact]
+    public void Perchs_record_of_where_a_session_ran_settles_a_shared_projects_folder()
+    {
+        _links[Path.Combine(Work, "projects")] = Path.Combine(Primary, "projects");
+        Transcript(Primary, IdA);
+        Transcript(Primary, IdB);
+        var known = new Dictionary<string, string> { [IdA] = Work, [IdB] = Path.Combine(_root, "not-in-the-set") };
+
+        IReadOnlyList<ClaudeSessionInfo> all = new ClaudeSessionReader(Set(Work), _probe, known).List();
+        Assert.Equal(Work, all.Single(s => s.SessionId == IdA).ConfigDir?.Root);
+        Assert.Null(all.Single(s => s.SessionId == IdB).ConfigDir); // a dir that isn't in the set settles nothing
+    }
+
+    [Fact]
+    public void A_live_marker_beats_perchs_record()
+    {
+        _links[Path.Combine(Work, "sessions")] = Path.Combine(Primary, "sessions");
+        Registry(Primary, 4100, IdA);
+        Marker(Primary, IdA, Work);
+        Alive(4100);
+        var known = new Dictionary<string, string> { [IdA] = Primary };
+        Assert.Equal(Work, Assert.Single(new ClaudeSessionReader(Set(Work), _probe, known).Running()).ConfigDir?.Root);
+    }
+
+    // ── Names and perch ──────────────────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void A_dir_is_called_by_its_label_else_Primary_or_its_folder()
+    {
+        ClaudeConfigSet set = ClaudeConfigSet.Build(null, Home, [Work, Path.Combine(_root, "personal")], Resolve,
+            [new ConfigDirLabel { Path = Work + "\\", Label = " Work " }]);
+        Assert.Equal(["Primary", "Work", "personal"], set.All.Select(d => d.DisplayName));
+    }
+
+    [Fact]
+    public void Perchs_settings_give_its_config_dirs_and_labels()
+    {
+        (List<string> dirs, List<ConfigDirLabel> labels) = PerchClaudeConfig.ParseSettings("""
+            { "Theme": "x", "DeclaredConfigDirs": [ "C:\\a", " ", 7 ],
+              "ConfigDirLabels": [ { "Path": "C:\\a", "Label": "Client" }, { "Path": "C:\\b" } ] }
+            """);
+        Assert.Equal([@"C:\a"], dirs);
+        Assert.Equal((@"C:\a", "Client"), (Assert.Single(labels).Path, labels[0].Label));
+        Assert.Empty(PerchClaudeConfig.ParseSettings("{ not json").Dirs);
+        Assert.Empty(PerchClaudeConfig.ParseSettings(null).Labels);
+    }
+
+    [Fact]
+    public void Perchs_session_accounts_map_ids_to_roots_and_skip_the_rest()
+    {
+        Dictionary<string, string> map = PerchClaudeConfig.ParseAccounts($$"""
+            { "{{IdA}}": { "Root": "C:\\work", "SeenUtc": "2026-12-01T00:00:00Z" },
+              "bad id!": { "Root": "C:\\x" }, "{{IdB}}": { "SeenUtc": "2026-12-01T00:00:00Z" } }
+            """);
+        Assert.Equal(@"C:\work", Assert.Single(map).Value);
+        Assert.Equal(IdA, map.Keys.Single());
+    }
+
+    [Fact]
+    public void Load_reads_perchs_folder_and_is_null_without_one()
+    {
+        Assert.Null(PerchClaudeConfig.Load(Path.Combine(_root, "no-perch")));
+        string perch = Path.Combine(_root, "Perch");
+        Directory.CreateDirectory(perch);
+        File.WriteAllText(Path.Combine(perch, "settings.json"), JsonSerializer.Serialize(new { DeclaredConfigDirs = new[] { Work } }));
+        Assert.Equal([Work], PerchClaudeConfig.Load(perch)!.ConfigDirs);
+    }
+
+    [Fact]
+    public void Importing_from_perch_adds_only_what_is_new_and_keeps_your_own_names()
+    {
+        string client = Path.Combine(_root, "client");
+        var dirs = new List<string> { Work };
+        var labels = new List<ConfigDirLabel> { new() { Path = Work, Label = "Mine" } };
+        var perch = new PerchClaudeConfig
+        {
+            ConfigDirs = [Work + "\\", client, Primary],
+            Labels = [new() { Path = Work, Label = "Perch's name" }, new() { Path = client, Label = "Client" }],
+        };
+
+        Assert.Equal((1, 1), ConfigDirImport.Merge(dirs, labels, perch, Primary, Resolve));
+        Assert.Equal([Work, client], dirs);
+        Assert.Equal(["Mine", "Client"], labels.Select(l => l.Label));
+        Assert.Equal((0, 0), ConfigDirImport.Merge(dirs, labels, perch, Primary, Resolve)); // twice is once
+    }
+
     // ── Finding a link ───────────────────────────────────────────────────────────────────────────────────
 
     private static SessionLink Link(string id, string cwd = Cwd, int? pid = null, long? started = null) =>
