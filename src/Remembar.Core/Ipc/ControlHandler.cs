@@ -1,4 +1,5 @@
 using System.Globalization;
+using Remembar.Claude;
 using Remembar.Parsing;
 using Remembar.Reminders;
 using Remembar.Settings;
@@ -37,6 +38,9 @@ public sealed class ControlHandler
     /// <summary>A task was done from the CLI: withdraw any reminder toast still showing for it.</summary>
     public Action<string>? ItemGone { get; set; }
 
+    /// <summary><c>link</c>: looks a Claude Code session up on disk. Null (tests without sessions) refuses.</summary>
+    public Func<SessionLink, SessionLookup>? FindSession { get; set; }
+
     private DateTime NowLocal => TimeZoneInfo.ConvertTime(_clock.GetUtcNow(), _clock.LocalTimeZone).DateTime;
 
     /// <summary>Everything outstanding (and, with <paramref name="includeDone"/>, done) as of now.</summary>
@@ -51,6 +55,8 @@ public sealed class ControlHandler
         ControlRequest.Done => Done(request.Text),
         ControlRequest.Snooze => Snooze(request.Text, request.When),
         ControlRequest.Open => Open(request.Text),
+        ControlRequest.Link => Link(request.Text, request.Session),
+        ControlRequest.Unlink => Unlink(request.Text, request.Session),
         _ => ControlResponse.Failure(ExitCode.BadUsage, $"Unknown command '{request.Command}'."),
     };
 
@@ -110,6 +116,37 @@ public sealed class ControlHandler
         if (item is null) return failure!;
         OpenWindow(item.Id);
         return ControlResponse.Success(LineOf(item));
+    }
+
+    // A session links itself (or is linked by hand) by id. It must be one Claude has on disk, so the link carries its
+    // folder and account; one already linked is a success that changes nothing.
+    private ControlResponse Link(string? target, string? sessionId)
+    {
+        string id = (sessionId ?? "").Trim();
+        if (!ClaudeSessionReader.IsValidId(id))
+            return ControlResponse.Failure(ExitCode.BadUsage, "Give the session's id: remembar link <task> --session <id>.");
+        if (FindSession is null) return ControlResponse.Failure(ExitCode.Failed, "This Remembar can't look up Claude sessions.");
+        var (item, failure) = Find(target, includeDone: true);
+        if (item is null) return failure!;
+        if (item.Sessions.Any(s => s.SessionId == id)) return ControlResponse.Success(LineOf(item), "Already linked.");
+        if (FindSession(new SessionLink { SessionId = id }).Session is not { } session)
+            return ControlResponse.Failure(ExitCode.UnknownTarget, $"No Claude session {id} on this PC (is its config folder in Settings → Claude?).");
+        _store.LinkSession(item.Id, session.ToLink());
+        return ControlResponse.Success(LineOf(item), $"Linked \"{session.DisplayName}\".");
+    }
+
+    // By its id or the start of one, among the task's own links.
+    private ControlResponse Unlink(string? target, string? sessionId)
+    {
+        string id = (sessionId ?? "").Trim();
+        if (id.Length == 0) return ControlResponse.Failure(ExitCode.BadUsage, "Which session? remembar unlink <task> --session <id>.");
+        var (item, failure) = Find(target, includeDone: true);
+        if (item is null) return failure!;
+        var hits = item.Sessions.Where(s => s.SessionId.StartsWith(id, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (hits.Count == 0) return ControlResponse.Failure(ExitCode.UnknownTarget, $"\"{item.Title}\" has no session {id} linked.");
+        if (hits.Count > 1) return ControlResponse.Failure(ExitCode.UnknownTarget, $"{id} starts {hits.Count} of its sessions' ids. Give more of it.");
+        _store.UnlinkSession(item.Id, hits[0].SessionId);
+        return ControlResponse.Success(LineOf(item), $"Unlinked \"{hits[0].DisplayName}\".");
     }
 
     // The task meant, or (null) the failure to send back.

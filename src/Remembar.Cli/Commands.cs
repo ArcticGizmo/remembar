@@ -65,6 +65,25 @@ internal sealed class Commands(ControlEndpoint endpoint, Output o)
         return Send(new ControlRequest { Command = ControlRequest.Open, Text = target.Length == 0 ? null : target }, a.Json, _ => { });
     }
 
+    // A Claude Code session onto a task: what a session runs to link itself.
+    public int Link(Args a)
+    {
+        string target = string.Join(' ', a.Positional.Skip(1)).Trim();
+        if (target.Length == 0 || a.Value("--session") is not { Length: > 0 } session)
+            return Usage("Try: remembar link <task> --session <session id>");
+        return Send(new ControlRequest { Command = ControlRequest.Link, Text = target, Session = session }, a.Json,
+            r => o.Line($"{o.Paint(r.Note == "Already linked." ? "Already linked" : "Linked", Output.Green)}  {Row(r.Task!, due: false)}  {(r.Note == "Already linked." ? "" : r.Note)}".TrimEnd()));
+    }
+
+    public int Unlink(Args a)
+    {
+        string target = string.Join(' ', a.Positional.Skip(1)).Trim();
+        if (target.Length == 0 || a.Value("--session") is not { Length: > 0 } session)
+            return Usage("Try: remembar unlink <task> --session <session id>");
+        return Send(new ControlRequest { Command = ControlRequest.Unlink, Text = target, Session = session }, a.Json,
+            r => o.Line($"{o.Paint("Unlinked", Output.Cyan)}  {Row(r.Task!, due: false)}  {r.Note}".TrimEnd()));
+    }
+
     /// <summary>
     /// Follows the list until <paramref name="ct"/> is cancelled. With <c>--json</c>, every line the tray sends (a whole
     /// snapshot each time) is printed as it comes; while the tray is away a <c>{"type":"tray","running":false}</c> line

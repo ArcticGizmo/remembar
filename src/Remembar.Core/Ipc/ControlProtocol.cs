@@ -82,6 +82,8 @@ public sealed class ControlRequest
     public const string Snooze = "snooze";
     public const string Open = "open";
     public const string Watch = "watch";
+    public const string Link = "link";
+    public const string Unlink = "unlink";
 
     public string Command { get; set; } = "";
 
@@ -97,6 +99,9 @@ public sealed class ControlRequest
 
     /// <summary><c>list</c>: only tasks matching these words (as the window's search does).</summary>
     public string? Query { get; set; }
+
+    /// <summary><c>link</c>, <c>unlink</c>: the Claude Code session id (<c>unlink</c> takes the start of one too).</summary>
+    public string? Session { get; set; }
 }
 
 public sealed class ControlResponse

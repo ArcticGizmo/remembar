@@ -2,7 +2,8 @@
 
 Link Claude Code sessions to a task, and start new ones from it, so a task is one click from the work it's about.
 Remembar does this on its own; perch, when installed, adds what only it can do (jumping to a running terminal,
-its session window, account labels). Written 2026-12-11. Steps 1 (Core) and 2 (Settings → Claude) built 2026-12-13; the rest not built.
+its session window, account labels). Written 2026-12-11. Steps 1 (Core), 2 (Settings → Claude) and 3 (the Sessions section, `remembar link`) built 2026-12-13; Open and
+Start (4, 5) not built.
 
 ## What the user gets
 
@@ -114,8 +115,14 @@ fixture trees (`ClaudeSessionsTests`), including shared `sessions/` and `project
    (`ClaudeConfigDirs`, `ClaudeConfigLabels`) and never writes perch's files. Perch's `session-accounts.json` isn't
    imported: the reader consults it live as the last word on a shared folder (after the hook's marker), which took
    the real machine from 5 to 48 of 52 sessions with an account.
-3. The Sessions section: link, unlink and list, with running state. CLI: `remembar link <task> --session <id>`, so
-   a session can link itself.
+3. **Built.** The Sessions section, under the notes (`Views/SessionsPanel`): each link with its name, folder, account
+   (when there's more than one) and "running now" / "3 h ago" / "not on this PC any more", and an unlink button.
+   "Link a session" opens a picker of running then recent sessions with a filter (Enter links the only match).
+   Sessions are read off the UI thread (`Services/ClaudeSessions`), which also moves a link on after a `/clear` and
+   records the process a running one is in. CLI: `remembar link <task> --session <id>` (the session must be on this
+   PC; it's snapshotted like a pick) and `remembar unlink <task> --session <id or its start>`. A session doesn't yet
+   know its own id to link itself; a hook or a slash command that passes it is the natural next step.
+   `TaskLine` (the `--json` contract) doesn't carry sessions yet; add a field when perch wants them.
 4. Open and Start, terminal target (works without perch).
 5. Perch target and Jump, then the perch-side changes above.
 

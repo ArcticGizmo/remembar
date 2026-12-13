@@ -20,6 +20,8 @@ internal static class Help
         o.Line("  done <task>                   Mark a task done");
         o.Line("  snooze <task> [when]          Remind again later: 10m, 2h, tomorrow, \"friday 3pm\" (default 1h)");
         o.Line("  open [task]                   Open the Remembar window, at a task if given");
+        o.Line("  link <task> --session <id>    Link a Claude Code session to a task");
+        o.Line("  unlink <task> --session <id>  Unlink one (the start of its id will do)");
         o.Line("  watch                         Follow the list as it changes, until Ctrl+C");
         o.Line("  help                          This text");
         o.Line();
@@ -36,6 +38,7 @@ internal static class Help
         o.Line(d("  remembar add \"call Bob tomorrow at 3pm\""));
         o.Line(d("  remembar done call bob"));
         o.Line(d("  remembar snooze 3f2a1c 2h"));
+        o.Line(d("  remembar link \"strip bug\" --session 3f2a1c9e-..."));
         o.Line(d("  remembar watch --json"));
         o.Line();
         o.Line(b("EXIT CODES"));

@@ -33,6 +33,9 @@ internal interface IAppShell
     /// <summary>What perch knows about Claude config dirs, or null when perch isn't installed. Read fresh each call.</summary>
     Remembar.Claude.PerchClaudeConfig? Perch();
 
+    /// <summary>Claude Code sessions: to link to tasks, and the state of the linked ones.</summary>
+    IClaudeSessions Sessions { get; }
+
     /// <summary>Persists <see cref="Settings"/> and applies what changed (theme, reminder schedule, labels), then
     /// raises <see cref="SettingsChanged"/>.</summary>
     void SaveSettings();

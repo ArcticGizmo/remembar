@@ -49,6 +49,7 @@ internal sealed class ItemEditor : Border
     private readonly TextBlock _chipText = new() { FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center };
     private readonly StackPanel _flags = new() { Spacing = 6 };
     private readonly ContentControl _snooze = new();
+    private readonly SessionsPanel? _sessions;
 
     /// <summary>Edits <paramref name="item"/>, or (null) a new task that's created when you press Create.</summary>
     /// <param name="back">Returns to the tab; given the new task's id when a draft was created, else null.</param>
@@ -151,6 +152,12 @@ internal sealed class ItemEditor : Border
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
         });
         Child = _modal;
+        if (!_draft)
+        {
+            // Under the notes: the sessions doing the work. A draft gets them once it's created.
+            _sessions = new SessionsPanel(shell, _item.Id, _modal) { Margin = new Thickness(0, 10, 0, 0) };
+            body.Children.Insert(body.Children.IndexOf(_notesActions) + 1, _sessions);
+        }
         PaintStatus();
         Refresh();
         AttachedToVisualTree += (_, _) => { if (_draft) _title.Focus(); };
@@ -164,6 +171,7 @@ internal sealed class ItemEditor : Border
         PaintSnooze();
         PaintFlags();
         PaintActivity();
+        _sessions?.Refresh();
     }
 
     // ── Title and notes: explicit save ────────────────────────────────────────────────────────────────────
@@ -343,6 +351,9 @@ internal sealed class ItemEditor : Border
 
     /// <summary>Headless render only: opens the reminders dialog.</summary>
     internal void PoseReminders() => OpenReminders();
+
+    /// <summary>For the headless renderer: the "Link a session" picker, filtered.</summary>
+    internal void PoseLinkPicker(string? filter = null) => _ = _sessions?.OpenPickerAsync(filter);
 
     /// <summary>The back link: return to the list, asking first if the title or notes hold an unsaved edit (a draft is
     /// simply dropped).</summary>
