@@ -9,19 +9,6 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [v0.1.1] - 2026-12-13
-
-- Link Claude Code sessions to a task, and see which are running
-- Link from a picker, or `remembar link <task> --session <id>` (`unlink` undoes it)
-- Resume a linked session in Windows Terminal, under the right account
-- Start a session from a task: folder, account, opening prompt
-- A `/clear` doesn't lose the link (it follows the session to its new id)
-- With perch: jump to a running session, or open one in a perch window
-- Settings → Claude: your Claude accounts, by name (or borrow perch's)
-- A logo you can read at tray size (one colour, a bigger tick)
-
----
-
 ## [v0.1.0] - 2026-12-13
 
 - Quick add on Alt+Shift+R, dates read as you type ("call Bob friday 3pm")
@@ -54,6 +41,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Updates itself, hourly or from "Check for updates" in the tray
 - An x64 copy on ARM64 offers to switch to the native build
 - Settings → About says what you're running and where it updates from
-- A new logo (a brain, finally)
+- Link Claude Code sessions to a task, and see which are running
+- Link from a picker, or `remembar link <task> --session <id>` (`unlink` undoes it)
+- Resume a linked session in Windows Terminal, under the right account
+- Start a session from a task: folder, account, opening prompt
+- A `/clear` doesn't lose the link (it follows the session to its new id)
+- With perch: jump to a running session, or open one in a perch window
+- Settings → Claude: your Claude accounts, by name (or borrow perch's)
+- A logo you can read at tray size (one colour, a bigger tick)
 
 ---
