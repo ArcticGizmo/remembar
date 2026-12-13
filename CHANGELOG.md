@@ -8,6 +8,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 - Calendar: your tasks on their due dates, a month at a time (busy days fold into "+N more")
+- Double-click a calendar day to add a task due then (9am, before the coffee wears off)
 - Done tasks stay on the calendar, struck through, so last week still shows what you got done
 - Notes: a place for whatever comes to mind, no deadline attached
 - Notes save as you type; a blank one tidies itself away

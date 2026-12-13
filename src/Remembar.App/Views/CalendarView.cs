@@ -15,7 +15,7 @@ namespace Remembar.App.Views;
 /// The Calendar tab: a month of tasks on their due dates. Each day holds as many tasks as fit, as chips (a timed one
 /// leads with its time), edged in its bucket's colour; when there are more, "+N more" beside the day's number lists
 /// them all. Clicking a task opens it
-/// over the calendar. The month moves with the arrows (or Page Up / Page Down) and "Today" comes back. Done tasks stay
+/// over the calendar; double-clicking a day starts a new task due that day at 9am. The month moves with the arrows (or Page Up / Page Down) and "Today" comes back. Done tasks stay
 /// on their day, struck through, after the open ones; tasks with no due date have nowhere to go and stay in the list.
 /// Today's square is tinted, so the eye finds it first. The title bar's search filters it.
 /// </summary>
@@ -29,6 +29,7 @@ internal sealed class CalendarView : DockPanel
 
     private readonly IAppShell _shell;
     private readonly Action<string> _open;
+    private readonly Action<DateOnly> _newOn;
     private readonly TextBlock _monthLabel;
     private readonly Button _today;
     private readonly Grid _weekdays = new();
@@ -37,10 +38,11 @@ internal sealed class CalendarView : DockPanel
     private string _query = "";
     private int _fit = 3;              // chips a day has room for, from the grid's height
 
-    public CalendarView(IAppShell shell, Action<string> open)
+    public CalendarView(IAppShell shell, Action<string> open, Action<DateOnly> newOn)
     {
         _shell = shell;
         _open = open;
+        _newOn = newOn;
         Margin = new Thickness(16, 10, 16, 12);
         DateOnly today = DateOnly.FromDateTime(DateTime.Now);
         _month = new DateOnly(today.Year, today.Month, 1);
@@ -135,6 +137,9 @@ internal sealed class CalendarView : DockPanel
         _month = new DateOnly(today.Year, today.Month, 1).AddMonths(months);
         Rebuild();
     }
+
+    /// <summary>Headless render only: double-clicks <paramref name="day"/>.</summary>
+    internal void PoseNewOn(DateOnly day) => _newOn(day);
 
     private void Move(int months)
     {
@@ -235,6 +240,12 @@ internal sealed class CalendarView : DockPanel
         cell.Child = isToday
             ? new Panel { Children = { new Border { Background = Ui.Brush(ThemeTokens.AccentMuted), Opacity = 0.55 }, content } }
             : content;
+        // A double-click on the day (not on a task in it) starts a task due then.
+        cell.DoubleTapped += (_, e) =>
+        {
+            e.Handled = true;
+            _newOn(day);
+        };
         return cell;
     }
 
@@ -280,6 +291,7 @@ internal sealed class CalendarView : DockPanel
             e.Handled = true;
             _open(item.Id);
         };
+        chip.DoubleTapped += (_, e) => e.Handled = true; // a task, not its day
         return chip;
     }
 
@@ -320,6 +332,7 @@ internal sealed class CalendarView : DockPanel
             flyout.Content = new ScrollViewer { MaxHeight = 360, Content = list };
             flyout.ShowAt(more);
         };
+        more.DoubleTapped += (_, e) => e.Handled = true; // the list, not a new task
         return more;
     }
 }

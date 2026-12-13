@@ -54,11 +54,13 @@ internal sealed class ItemEditor : Border
     /// <summary>Edits <paramref name="item"/>, or (null) a new task that's created when you press Create.</summary>
     /// <param name="back">Returns to the tab; given the new task's id when a draft was created, else null.</param>
     /// <param name="backLabel">The tab the back link names ("Tasks", "Kanban").</param>
-    public ItemEditor(IAppShell shell, TodoItem? item, Action<string?> back, string backLabel = "Tasks")
+    /// <param name="draftDue">A new task's due date and time to start from (a double-click on a calendar day).</param>
+    public ItemEditor(IAppShell shell, TodoItem? item, Action<string?> back, string backLabel = "Tasks",
+        (DateOnly Date, TimeOnly? Time)? draftDue = null)
     {
         _shell = shell;
         _draft = item is null;
-        _item = item ?? new TodoItem();
+        _item = item ?? new TodoItem { DueDate = draftDue?.Date, DueTime = draftDue?.Time };
         _back = back;
         _backLabel = backLabel;
 

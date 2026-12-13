@@ -65,7 +65,7 @@ internal sealed class MainWindow : Window
 
         _tasks = new TasksView(shell, OpenTask);
         _board = new KanbanView(shell, OpenTask);
-        _calendar = new CalendarView(shell, OpenTask);
+        _calendar = new CalendarView(shell, OpenTask, day => NewTask((day, CalendarNewTaskTime)));
         _notes = new NotesView(shell);
         _taskCount = new TextBlock { FontSize = 12, Foreground = Ui.Brush(ThemeTokens.TextMuted), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
 
@@ -191,12 +191,16 @@ internal sealed class MainWindow : Window
         Visit(new Place(TabFor(_current), id));
     });
 
-    /// <summary>Opens a blank task over the current tab. Not a place in the history until it's created.</summary>
-    public void NewTask() => Guard(() =>
+    /// <summary>The time a task added by double-clicking a calendar day is due at.</summary>
+    private static readonly TimeOnly CalendarNewTaskTime = new(9, 0);
+
+    /// <summary>Opens a blank task over the current tab, due at <paramref name="due"/> if given. Not a place in the
+    /// history until it's created.</summary>
+    public void NewTask((DateOnly Date, TimeOnly? Time)? due = null) => Guard(() =>
     {
         // Back (or Cancel) from the draft returns to wherever you were, which is still the history's current place.
         MainPage tab = TabFor(_current);
-        var editor = new ItemEditor(_shell, null, created => FromDraft(tab, created), Label(tab));
+        var editor = new ItemEditor(_shell, null, created => FromDraft(tab, created), Label(tab), due);
         Show(tab, editor, forward: true);
     });
 

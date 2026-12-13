@@ -122,7 +122,8 @@ overridden before saving.
   - **Calendar:** a month grid (weeks start on the culture's first day) with each task on its due date as a chip,
     edged in its bucket's colour (In progress in blue), a timed one leading with its time. As many as fit, then
     "+N more" beside the day's number. Today's square is faintly tinted. Arrows or Page Up/Down change month; "Today" comes
-    back. Done tasks stay on their day, struck through, after the open ones. Clicking one opens it over the calendar. Undated tasks don't appear. Search filters it.
+    back. Done tasks stay on their day, struck through, after the open ones. Clicking one opens it over the calendar; double-clicking a day starts a new
+    task due that day at 9am. Undated tasks don't appear. Search filters it.
   - **Notes:** free text apart from the tasks (`notes.json`). The list on the left, most recently written first, each
     as its first line and a glimpse of the rest; the open note on the right, saved as you type. A new note is a draft
     until something's typed; a note left blank goes. Deleting one with words in it asks first. Search filters it.

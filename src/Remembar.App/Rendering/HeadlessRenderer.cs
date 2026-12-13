@@ -97,6 +97,10 @@ internal static class HeadlessRenderer
         main.PoseSearch("");
         main.Navigate(MainPage.Calendar, shell.Store.All.First(t => t.Title.StartsWith("Call Bob")).Id); // a task over the calendar
         Capture(main, outDir, "main_calendar_task.png");
+        main.Navigate(MainPage.Calendar);
+        main.Calendar.PoseNewOn(DateOnly.FromDateTime(DateTime.Now).AddDays(5)); // a double-click on a day: due then, 9am
+        Capture(main, outDir, "main_calendar_new_task.png");
+        main.PoseBack();
         // Notes: the newest open, a search, a new note, typing into it, then the delete prompt.
         main.Navigate(MainPage.Notes);
         Capture(main, outDir, "main_notes.png");
