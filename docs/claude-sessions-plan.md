@@ -2,7 +2,7 @@
 
 Link Claude Code sessions to a task, and start new ones from it, so a task is one click from the work it's about.
 Remembar does this on its own; perch, when installed, adds what only it can do (jumping to a running terminal,
-its session window, account labels). Written 2026-12-11. Not built.
+its session window, account labels). Written 2026-12-11. Step 1 (Core) built 2026-12-13; the rest not built.
 
 ## What the user gets
 
@@ -26,15 +26,20 @@ its session window, account labels). Written 2026-12-11. Not built.
 A task gets `List<SessionLink> Sessions`, in the history like everything else:
 
 ```
-SessionLink { SessionId, Cwd, ConfigDir?, Title?, LinkedUtc }
+SessionLink { SessionId, Cwd, ConfigDir?, Title?, LinkedUtc, Pid?, StartedAtMs?, FormerIds }
 ```
 
 - `SessionId` is Claude Code's session UUID: the key everything else hangs off.
 - `Cwd` is required. A resume runs there, and it's how a transcript is found when the account is unknown.
 - `ConfigDir` is the account it ran under, or null for the primary. Snapshotted when linked, and re-checked before
   each launch (see Accounts).
-- `/clear` gives a session a new id and records the old one in `formerNames` in Claude's registry file. When a
-  linked id turns up there, the link moves to the new id. It's a rebind, not a new session.
+- `/clear` keeps the process and gives it a new session id. Nothing on disk links the two (there is no `formerNames`;
+  the registry is rewritten with the new id, as perch's `ClearedSessions` found). So a link remembers the process it
+  was last seen running in (`Pid`, `StartedAtMs`, recorded by `TodoStore.NoteSessionSeen`), and a running registry
+  entry with that same process under another id is the session it became: `ClaudeSessionReader.Find` returns it with
+  `ReboundFrom`, and `TodoStore.RebindSession` moves the link on, keeping the old id in `FormerIds`. It's a rebind,
+  not a new session, so it stays out of the history. A `/clear` made while Remembar never saw the session running
+  can't be followed.
 
 ## Where sessions live: config dirs
 
@@ -53,8 +58,17 @@ config-dir layer (`perch/docs/config-dir-plan.md`):
 - **Running** means a registry file names the id and its `pid` is alive, with a start time matching `procStart`.
 - Every read is best-effort: one unreadable dir doesn't sink the list.
 
-This lives in Core as a pure `ClaudeSessions` reader over a file-system seam, tested against fixture trees,
-including linked `projects/` and a `/clear` rebind.
+This lives in Core (`Claude/ClaudeConfigSet`, `Claude/ClaudeSessionReader`), reading real files with the link
+resolver and the process probe (`IProcessProbe`, `Platform.Windows/ProcessProbe`) passed in, and is tested against
+fixture trees (`ClaudeSessionsTests`), including shared `sessions/` and `projects/`, markers and a `/clear` rebind.
+
+- **Titles:** the latest `/rename` (a `custom-title` record) in the transcript's last 128 KB, else the registry's
+  `name` for a running session. Claude's automatic `ai-title` is ignored, as perch does.
+- **Measured on a real machine** (4 config dirs, claude-envs sharing one `projects/`): running sessions 54 ms, the
+  list of 50 recent 150 ms, a lookup 4 ms. Only 5 of 52 recent sessions could be given an account: a shared
+  `projects/` can't tell, and the hook's marker is only there while a session runs. Perch's own record of which
+  account each session ran under (`session-accounts.json`, `SessionAccounts`) would settle most of the rest; worth
+  reading alongside "Import from perch" (step 2).
 
 ## Accounts
 
@@ -93,8 +107,8 @@ including linked `projects/` and a `/clear` rebind.
 
 ## Order
 
-1. Core: `SessionLink` and the history entries; the `ClaudeSessions` reader (config dirs, dedup, attribution,
-   running, `/clear` rebind), with fixture tests.
+1. **Built.** Core: `SessionLink` and the history entries (linked, unlinked; a rebind is quiet); the reader (config
+   dirs, dedup, attribution, running, `/clear` rebind), with fixture tests.
 2. Settings → Claude: declared config dirs, labels, "Import from perch".
 3. The Sessions section: link, unlink and list, with running state. CLI: `remembar link <task> --session <id>`, so
    a session can link itself.

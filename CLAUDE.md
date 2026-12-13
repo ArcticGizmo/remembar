@@ -9,7 +9,8 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
 
 - `src/Remembar.Core/`: plain `net10.0`, no Win32, no Avalonia. `Todos/` (model, `TodoStore`, buckets),
   `Parsing/` (`DueParser`, `DueFormat`), `Reminders/` (planner, digest, snooze), `Settings/`, `Store/`
-  (`StateDirectory`), `Updates/` (`BuildIdentity`, `NativeBuild`, `UpdateFeed`: the updater's pure parts), `Platform/` (the interfaces the app resolves, and `PathEntries`), `Ipc/` (the control pipe:
+  (`StateDirectory`), `Updates/` (`BuildIdentity`, `NativeBuild`, `UpdateFeed`: the updater's pure parts), `Claude/`
+  (`ClaudeConfigSet`, `ClaudeSessionReader`: Claude Code sessions on disk, for linking them to tasks), `Platform/` (the interfaces the app resolves, and `PathEntries`), `Ipc/` (the control pipe:
   `ControlProtocol`, `ControlServer`/`ControlClient`, `ControlHandler`, `TaskSnapshot`, `TaskTarget`), `Diagnostics`.
 - `src/Remembar.Platform.Windows/`: Win32 implementations of the Core interfaces (hotkey, run-at-login,
   foreground activation, cursor, the PATH entry).

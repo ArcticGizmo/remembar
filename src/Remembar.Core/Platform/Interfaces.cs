@@ -120,6 +120,14 @@ public interface IWindowChrome
     void MakeToolWindowNoActivate(nint hwnd);
 }
 
+/// <summary>Whether a process is still running: how a Claude Code session file's process is told to be alive.</summary>
+public interface IProcessProbe
+{
+    /// <summary>True when <paramref name="pid"/> is a live process and, when <paramref name="startedUtc"/> is given, not a
+    /// later process that inherited a recycled pid (one that started well after that).</summary>
+    bool IsAlive(int pid, DateTime? startedUtc);
+}
+
 /// <summary>Spots a full-screen app (a game, a video, a presentation) in front, so the strip can step aside.</summary>
 public interface IFullscreenDetector
 {
