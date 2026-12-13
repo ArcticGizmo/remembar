@@ -112,15 +112,24 @@ overridden before saving.
   - **Dismissal:** Esc or clicking away dismisses the palette.
   - "Open remembar" opens the full window.
 - **The window (M2, since reshaped):** one per virtual desktop. An ochre-style title bar: back/forward, the
-  mark, the **Tasks** and **Kanban** tabs, search (Ctrl+F), "+ New task" (Ctrl+N) and the gear for Settings (Ctrl+,).
+  mark, the **Tasks**, **Kanban**, **Calendar** and **Notes** tabs, search (Ctrl+F), "+ New task" (Ctrl+N; "+ New
+  note" on Notes) and the gear for Settings (Ctrl+,).
   - **Tasks:** an add box over the list (Overdue / Coming up / Later); "Show completed" (off by default) adds
     the completed tasks underneath. Clicking a task opens it **full view**: title, one due-date input (type
     it or pick it), the reminders in force as rows (editing makes them the task's own; "Reset to my
     defaults"), notes, Mark done/Reopen and Delete. "New task" opens a blank one, created on "Create task".
     The editor has since gained a status dropdown, flags, linked Claude sessions and an Activity history.
+  - **Calendar:** a month grid (weeks start on the culture's first day) with each task on its due date as a chip,
+    edged in its bucket's colour (In progress in blue), a timed one leading with its time. As many as fit, then
+    "+N more" beside the day's number. Today's square is faintly tinted. Arrows or Page Up/Down change month; "Today" comes
+    back. Done tasks stay on their day, struck through, after the open ones. Clicking one opens it over the calendar. Undated tasks don't appear. Search filters it.
+  - **Notes:** free text apart from the tasks (`notes.json`). The list on the left, most recently written first, each
+    as its first line and a glimpse of the rest; the open note on the right, saved as you type. A new note is a draft
+    until something's typed; a note left blank goes. Deleting one with words in it asks first. Search filters it.
   - **Settings:** quick-add shortcut, reminders (defaults, "Your day starts at"), strip, start-up, appearance,
     Claude (accounts, where a resume opens) and About (build, updates).
 - **Strip (M3):** a slim bar on any screen edge, upright on the left and right, flat on the top and bottom:
+  - A **note with a pencil** first (it opens Notes with a new note), then a divider.
   - **Overdue** (alarm clock, danger colour), **coming up** (calendar, warning), **later** (inbox, muted),
     then a +.
   - **Click** opens the Tasks window. The **+** opens quick add, centred like the shortcut. **Right-click**
@@ -193,6 +202,8 @@ tests/Remembar.Tests           xUnit over Core and the CLI
   `docs/claude-sessions-plan.md`. Link Claude Code sessions to a task (picker or `remembar link`), see which are
   running, resume or start one in Windows Terminal under the right account, and, with perch 0.6.27+, jump to a
   running one or open it in a perch window. Settings → Claude names the accounts (or imports perch's).
+- **Calendar and Notes:** built (2026-12-13), between M5 and M6. A Calendar tab (a month of tasks on their due
+  dates) and a Notes tab (free-text notes, apart from the tasks), with a note button at the strip's start.
 - **M6 Perch integration:** next, not started. Needs a perch-side plan, mirroring `perch/docs/sprig-integration-plan.md`:
    - perch runs one long-lived `remembar watch --json` child and folds its lines into a status
      (`RemembarStatusFold`, tested from NDJSON fixtures)

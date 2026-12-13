@@ -5,7 +5,8 @@ using Remembar.Todos;
 namespace Remembar.App.Services;
 
 /// <summary>The pages of the main window.</summary>
-public enum MainPage { Tasks, Kanban, Settings }
+/// <remarks>In tab order, left to right, with Settings last: page transitions slide by this order.</remarks>
+public enum MainPage { Tasks, Kanban, Calendar, Notes, Settings }
 
 /// <summary>
 /// What the windows need from the app: the shared store and settings, and the app-wide actions (apply settings,
@@ -15,6 +16,9 @@ public enum MainPage { Tasks, Kanban, Settings }
 internal interface IAppShell
 {
     TodoStore Store { get; }
+
+    /// <summary>The notes (the Notes tab): free text, apart from the tasks.</summary>
+    Remembar.Notes.NoteStore Notes { get; }
 
     /// <summary>The live settings object. Edit it, then call <see cref="SaveSettings"/>.</summary>
     AppSettings Settings { get; }
@@ -57,6 +61,10 @@ internal interface IAppShell
     /// <summary>Opens the main window on this virtual desktop (reusing the one already here, if any) at
     /// <paramref name="page"/>, optionally with <paramref name="itemId"/> selected.</summary>
     void OpenWindow(MainPage page, string? itemId = null);
+
+    /// <summary>Opens the main window on this virtual desktop at the Notes tab, with a new note ready to type in (the
+    /// strip's note button).</summary>
+    void OpenNewNote();
 
     /// <summary>An item was completed or deleted from a window: withdraw any reminder toast still showing for it.</summary>
     void ItemGone(string id);

@@ -89,6 +89,7 @@ internal sealed class StripController : IDisposable
             _strip.Dragging += ShowPreview;
             _strip.DragCancelled += () => { _dragging = false; HidePreview(); Place(); ResumeCard(); };
             _strip.AddRequested += () => { DismissCard(); OpenPalette(); };
+            _strip.NoteRequested += () => { DismissCard(); _shell.OpenNewNote(); };
             _strip.MenuRequested += ShowMenu;
             _strip.Dropped += OnDropped;
             _strip.Opened += (_, _) =>

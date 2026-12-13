@@ -7,6 +7,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- Calendar: your tasks on their due dates, a month at a time (busy days fold into "+N more")
+- Done tasks stay on the calendar, struck through, so last week still shows what you got done
+- Notes: a place for whatever comes to mind, no deadline attached
+- Notes save as you type; a blank one tidies itself away
+- The strip's new note button opens a fresh note (far from the +, so ideas don't become chores)
+
 ---
 
 ## [v0.1.0] - 2026-12-13

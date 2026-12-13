@@ -22,9 +22,9 @@ internal static class DevChrome
 
     public static readonly Color Pink = Color.FromRgb(0xFF, 0x2D, 0x9B);
 
-    /// <summary>TEMPORARY, while the new logo is being tried out: a dev build shows the real icon colours instead of
-    /// the pink tint. Set back to true afterwards. (The strip's pink border still marks a dev build.)</summary>
-    private static readonly bool TintIcons = false;
+    /// <summary>A dev build tints its tray and window icons pink. (Turn off to see the real colours while trying out a
+    /// logo; the strip's pink border still marks a dev build.)</summary>
+    private static readonly bool TintIcons = true;
 
     /// <summary>The strip's border on a dev build, so a dev strip and an installed one side by side can be told apart.
     /// Null on a release build (keep the theme's border).</summary>

@@ -29,6 +29,18 @@ public static class DueFormat
     public static string Time(TimeOnly time, CultureInfo culture) =>
         time.ToString(culture.DateTimeFormat.ShortTimePattern, culture);
 
+    /// <summary>A time as short as it can be said, for tight spots like a calendar chip: "3pm", "10:30am", or the
+    /// culture's own "15:00" where it keeps a 24-hour clock.</summary>
+    public static string CompactTime(TimeOnly time, CultureInfo culture)
+    {
+        DateTimeFormatInfo f = culture.DateTimeFormat;
+        if (f.ShortTimePattern.Contains('H') || string.IsNullOrEmpty(f.AMDesignator)) return Time(time, culture);
+        int hour = time.Hour % 12 == 0 ? 12 : time.Hour % 12;
+        string minutes = time.Minute == 0 ? "" : $":{time.Minute:00}";
+        string suffix = (time.Hour < 12 ? f.AMDesignator : f.PMDesignator).Replace(".", "").ToLowerInvariant();
+        return $"{hour}{minutes}{suffix}";
+    }
+
     /// <summary>"Today", "Tomorrow 3:00 pm", "Fri 19 Dec": a due date and optional time.</summary>
     public static string Due(DateOnly date, TimeOnly? time, DateOnly today, CultureInfo culture)
     {
