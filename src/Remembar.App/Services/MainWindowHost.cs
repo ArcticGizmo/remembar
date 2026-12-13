@@ -30,7 +30,9 @@ internal sealed class MainWindowHost
         _activator = activator;
     }
 
-    public void Open(MainPage page, string? itemId)
+    /// <summary>Opens (or focuses) this desktop's window at <paramref name="page"/>; <paramref name="then"/> runs on it
+    /// once it's there.</summary>
+    public void Open(MainPage page, string? itemId, Action<MainWindow>? then = null)
     {
         MainWindow? window = _windows.FirstOrDefault(w => _desktops.IsOnCurrentDesktop(w.TryGetPlatformHandle()?.Handle ?? 0));
         if (window is null)
@@ -48,6 +50,7 @@ internal sealed class MainWindowHost
         }
         window.Activate();
         if (window.TryGetPlatformHandle() is { } handle) _activator.ForceForeground(handle.Handle);
+        then?.Invoke(window);
     }
 
     /// <summary>The reminder tick: every open window re-reads its clock-dependent labels.</summary>

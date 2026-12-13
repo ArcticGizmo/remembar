@@ -9,6 +9,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [v0.1.1] - 2026-12-13
+
+- Calendar: your tasks on their due dates, a month at a time
+- Busy days fold into "+N more"
+- Double-click a day for a task due then (9am, before the coffee wears off)
+- Done tasks stay on the calendar, struck through
+- Notes: for whatever comes to mind, no deadline attached
+- Notes save as you type; blank ones tidy themselves away
+- A note button on the strip (far from the +, so ideas don't become chores)
+- Perch's overlay can quick add and start a note too
+
+---
+
 ## [v0.1.0] - 2026-12-13
 
 - Quick add on Alt+Shift+R, dates read as you type ("call Bob friday 3pm")

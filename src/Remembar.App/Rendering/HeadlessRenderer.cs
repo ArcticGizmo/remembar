@@ -34,7 +34,7 @@ internal static class HeadlessRenderer
 
         ThemeManager.Initialize(Application.Current!, PaletteCatalog.Find(themeId ?? "aurora-dark") ?? PaletteCatalog.Default);
 
-        var shell = new RenderShell(SampleStore());
+        var shell = new RenderShell(SampleStore(), SampleNotes());
         ((FakeSessions)shell.Sessions).Store = shell.Store;
 
         // The palette
@@ -86,6 +86,34 @@ internal static class HeadlessRenderer
         main.PoseSearch("");
         main.Navigate(MainPage.Kanban);
         Capture(main, outDir, "main_kanban.png");
+        // The calendar: this month (a busy day folds into "+N more", a done task stays on its day), and next month.
+        main.Navigate(MainPage.Calendar);
+        Capture(main, outDir, "main_calendar.png");
+        main.Calendar.PoseMonth(1);
+        Capture(main, outDir, "main_calendar_next_month.png");
+        main.Calendar.PoseMonth(0);
+        main.PoseSearch("roofing");
+        Capture(main, outDir, "main_calendar_search.png");
+        main.PoseSearch("");
+        main.Navigate(MainPage.Calendar, shell.Store.All.First(t => t.Title.StartsWith("Call Bob")).Id); // a task over the calendar
+        Capture(main, outDir, "main_calendar_task.png");
+        main.Navigate(MainPage.Calendar);
+        main.Calendar.PoseNewOn(DateOnly.FromDateTime(DateTime.Now).AddDays(5)); // a double-click on a day: due then, 9am
+        Capture(main, outDir, "main_calendar_new_task.png");
+        main.PoseBack();
+        // Notes: the newest open, a search, a new note, typing into it, then the delete prompt.
+        main.Navigate(MainPage.Notes);
+        Capture(main, outDir, "main_notes.png");
+        main.PoseSearch("book");
+        Capture(main, outDir, "main_notes_search.png");
+        main.PoseSearch("");
+        main.NewNote();
+        Capture(main, outDir, "main_notes_new.png");
+        main.Notes.PoseTyping("Things to ask at the 1:1\nWhether the ARM64 build can ship by default\nTime off in January");
+        Capture(main, outDir, "main_notes_typed.png");
+        main.Notes.PoseDelete();
+        Capture(main, outDir, "main_notes_delete.png");
+        main.Notes.HandleEscape();
         main.Navigate(MainPage.Tasks, shell.Store.All.First(t => t.Flags.Count > 1).Id);
         Capture(main, outDir, "main_task_flags.png");
         main.Editor!.PoseFlagDialog(edit: false, reason: "With seng until tomorrow 9am"); // the revisit follows the reason
@@ -133,6 +161,9 @@ internal static class HeadlessRenderer
         Capture(main, outDir, "main_settings_short.png");
         main.MouseWheel(new Point(600, 250), new Vector(0, -8));
         Capture(main, outDir, "main_settings_scrolled.png");
+        // The calendar squeezed: fewer chips a day, more of them folded into "+N more".
+        main.Navigate(MainPage.Calendar);
+        Capture(main, outDir, "main_calendar_short.png");
         main.Close();
 
         // Settings → About's updater, tall enough to show the card: found, running, and an x64 copy on ARM64 with a
@@ -198,6 +229,9 @@ internal static class HeadlessRenderer
         empty.Navigate(MainPage.Tasks);
         empty.Show();
         Capture(empty, outDir, "main_tasks_empty.png");
+        shell.Notes.DeleteWhere(_ => true);
+        empty.Navigate(MainPage.Notes);
+        Capture(empty, outDir, "main_notes_empty.png");
         empty.Close();
 
         palette.AllowClose = true;
@@ -245,16 +279,43 @@ internal static class HeadlessRenderer
         store.Update(strip.Id, t => t.Sessions[^1].LinkedUtc = DateTime.UtcNow.AddDays(-20)); // long gone, not "starting"
         foreach (string done in (string[])["Water the plants", "Pay the power bill", "Reply to Sam"])
             store.SetCompleted(store.Add(done).Id, true);
+        // A busy day, for the calendar's "+N more", and a done task with a date, struck through on its day.
+        DateOnly busy = today.AddDays(today.Day <= 20 ? 4 : -4);
+        store.Add("Pick up dry cleaning", busy);
+        store.Add("Team lunch", busy, new TimeOnly(12, 30));
+        store.Add("Pay the water bill", busy);
+        store.Add("Send the board pack", busy, new TimeOnly(17, 0));
+        store.Add("Ring the council about the permit", busy, new TimeOnly(9, 15));
+        store.SetCompleted(store.Add("Return the library books", today.AddDays(-2)).Id, true);
         // An old one: done a week ago, so it's off the board's Done column but still found by search.
         TodoItem old = store.Add("Book flights to Wellington");
         store.Update(old.Id, t => { t.Completed = true; t.Stage = TaskStage.Done; t.CompletedUtc = DateTime.UtcNow.AddDays(-7); });
         return store;
     }
 
+    // Three notes written over the last few days, newest first in the list.
+    private static Remembar.Notes.NoteStore SampleNotes()
+    {
+        var notes = Remembar.Notes.NoteStore.Load();
+        (string Text, TimeSpan Ago)[] samples =
+        [
+            ("Gift ideas\nA book for Sam (the new Le Guin?), seeds for Mum, something for the office secret santa", TimeSpan.FromDays(6)),
+            ("Strip ideas\nA quiet mode for meetings. Maybe a count of notes too, or is that one bar too many?", TimeSpan.FromDays(1)),
+            ("Podcast Dave mentioned: the one about the history of maps", TimeSpan.FromHours(2)),
+        ];
+        foreach ((string text, TimeSpan ago) in samples)
+        {
+            Remembar.Notes.Note n = notes.Add(text);
+            n.CreatedUtc = n.UpdatedUtc = DateTime.UtcNow - ago; // render only: spread them out in time
+        }
+        return notes;
+    }
+
     /// <summary>The app as the windows see it, minus everything that would touch the OS.</summary>
-    private sealed class RenderShell(TodoStore store) : IAppShell
+    private sealed class RenderShell(TodoStore store, Remembar.Notes.NoteStore notes) : IAppShell
     {
         public TodoStore Store { get; } = store;
+        public Remembar.Notes.NoteStore Notes { get; } = notes;
         public AppSettings Settings { get; } = new()
         {
             ClaudeConfigDirs = [@"C:\Users\you\.claude-envs\envs\work", @"C:\Users\you\.claude-envs\envs\personal"],
@@ -283,6 +344,7 @@ internal static class HeadlessRenderer
         public void ResumeHotkey() { }
         public void ShowPalette() { }
         public void OpenWindow(MainPage page, string? itemId = null) { }
+        public void OpenNewNote() { }
         public void ItemGone(string id) { }
     }
 

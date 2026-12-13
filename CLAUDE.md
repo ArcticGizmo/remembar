@@ -7,7 +7,8 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
 
 ## Layout
 
-- `src/Remembar.Core/`: plain `net10.0`, no Win32, no Avalonia. `Todos/` (model, `TodoStore`, buckets),
+- `src/Remembar.Core/`: plain `net10.0`, no Win32, no Avalonia. `Todos/` (model, `TodoStore`, buckets, `CalendarMonth`:
+  the month grid's sums), `Notes/` (`NoteStore`: free-text notes in `notes.json`, apart from the tasks),
   `Parsing/` (`DueParser`, `DueFormat`), `Reminders/` (planner, digest, snooze), `Settings/`, `Store/`
   (`StateDirectory`), `Updates/` (`BuildIdentity`, `NativeBuild`, `UpdateFeed`: the updater's pure parts), `Claude/`
   (`ClaudeConfigSet`, `ClaudeSessionReader`: Claude Code sessions on disk, for linking them to tasks), `Platform/` (the interfaces the app resolves, and `PathEntries`), `Ipc/` (the control pipe:
@@ -23,7 +24,8 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
   `InstallChannel` + `IUpdater`, the Velopack updater, `ClaudeSessions`: sessions read off the UI thread), `Views/` (`QuickAddWindow` the
   palette, `StripWindow` + `DigestCard` the strip and its start-up summary, `MainWindow` (title bar with back/forward and
   tabs; browser-style history via Core `Navigation/History`, pages changing through `SlideFade`) with
-  `TasksView` (the list), `KanbanView` (the board, hand-rolled drag) and `SettingsPage`; a task opens full view
+  `TasksView` (the list), `KanbanView` (the board, hand-rolled drag), `CalendarView` (the month grid), `NotesView`
+  (notes, saved as you type) and `SettingsPage`; a task opens full view
   in `ItemEditor` (using `DueField`, `ReminderListEditor` and `SessionsPanel`) over whichever tab it came from; and
   `Ui`: token brushes, vector `Icons`, bucket icon/label/colour, shared control shapes), `Notifications/WindowsToastNotifier`, `Rendering/HeadlessRenderer`.
 - `tests/Remembar.Tests/`: xUnit over Core and the CLI (`ControlPipeTests` runs the CLI against a real
@@ -90,6 +92,9 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
   the UI; go through the store. Title and notes commit explicitly in the editor (✓/Enter), so one edit is one entry;
   `MainWindow.Guard` asks before leaving a task with an unsaved edit.
 
+- **Notes are not tasks.** `TodoItem.Notes` is a task's own notes; the Notes tab is `Remembar.Notes` (`Note`,
+  `NoteStore`), kept in `notes.json` with no dates, reminders or history. A note saves as you type (debounced, and on
+  leaving it); a new one is a draft until something's typed, and one left blank is deleted.
 - **Windows talk to the app through `IAppShell`**, never `App` directly: the store, settings, `SaveSettings()`
   (persists and applies live: theme, reminder schedule), hotkey rebinding, and opening the palette or a window. The
   headless renderer supplies a fake shell; that's what keeps every window renderable offscreen.
@@ -106,7 +111,7 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
   `StripLayout.Preview`, the same sums the drop uses. A lost monitor sends the strip to the nearest screen
   (`PickScreen`), and `KeepInside` nudges the real window back in after any resize or DPI change. Screens come
   live from `IDisplays` (not Avalonia's cached `Screens`, whose working area goes stale), which also reports
-  `WM_SETTINGCHANGE`/`SPI_SETWORKAREA`: the taskbar or an appbar (perch's docked sidebar) moving the edge. A click opens Tasks; its + opens quick add.
+  `WM_SETTINGCHANGE`/`SPI_SETWORKAREA`: the taskbar or an appbar (perch's docked sidebar) moving the edge. A click opens Tasks; its + (at the end) opens quick add; its note button (at the start, far from the +) opens Notes with a new note.
 - **Icons are vector paths** (`Views/Icons`, Material Design, 24-unit grid) via `Ui.Icon`, never emoji or symbol
   fonts.
 - **Don't subclass a templated control without claiming its style key.** Fluent styles controls by exact type, so

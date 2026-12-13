@@ -11,12 +11,12 @@ using Remembar.Navigation;
 namespace Remembar.App.Views;
 
 /// <summary>
-/// The Remembar window: a slim title bar (back and forward, the Tasks and Kanban tabs, then search, "+ New task" and
-/// the gear for Settings at the right, ochre's layout) over the active view. A task opens full view over whichever tab
-/// you were on. Back and forward walk the places you've been, as a browser does, and pages slide to show which way you
+/// The Remembar window: a slim title bar (back and forward, the Tasks, Kanban, Calendar and Notes tabs, then search,
+/// "+ New task" (or "+ New note" on Notes) and the gear for Settings at the right, ochre's layout) over the active view.
+/// A task opens full view over whichever tab you were on. Back and forward walk the places you've been, as a browser does, and pages slide to show which way you
 /// went. One window per virtual desktop (see <see cref="MainWindowHost"/>), every instance sharing the one store.
 /// </summary>
-/// <remarks>Keys: Ctrl+N new task, Ctrl+F search, Ctrl+, settings, Alt+Left / Alt+Right (and the mouse's back and
+/// <remarks>Keys: Ctrl+N new task (a new note on Notes), Ctrl+F search, Ctrl+, settings, Alt+Left / Alt+Right (and the mouse's back and
 /// forward buttons) back and forward, Esc from a task back to its tab (or clears search).</remarks>
 internal sealed class MainWindow : Window
 {
@@ -31,6 +31,10 @@ internal sealed class MainWindow : Window
     private readonly TransitioningContentControl _view = new();
     private readonly TasksView _tasks;
     private readonly KanbanView _board;
+    private readonly CalendarView _calendar;
+    private readonly NotesView _notes;
+    private readonly TextBlock _newLabel;
+    private readonly Button _newButton;
     private readonly Dictionary<MainPage, Border> _tabs = [];
     private readonly TextBlock _taskCount;
     private readonly TextBox _search;
@@ -61,6 +65,8 @@ internal sealed class MainWindow : Window
 
         _tasks = new TasksView(shell, OpenTask);
         _board = new KanbanView(shell, OpenTask);
+        _calendar = new CalendarView(shell, OpenTask, day => NewTask((day, CalendarNewTaskTime)));
+        _notes = new NotesView(shell);
         _taskCount = new TextBlock { FontSize = 12, Foreground = Ui.Brush(ThemeTokens.TextMuted), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
 
         // The window's own title bar already carries the name and mark, so this bar starts with navigation.
@@ -81,7 +87,7 @@ internal sealed class MainWindow : Window
             Spacing = 4,
             Margin = new Thickness(10, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { Tab(MainPage.Tasks, "Tasks", _taskCount), Tab(MainPage.Kanban, "Kanban") },
+            Children = { Tab(MainPage.Tasks, "Tasks", _taskCount), Tab(MainPage.Kanban, "Kanban"), Tab(MainPage.Calendar, "Calendar"), Tab(MainPage.Notes, "Notes") },
         };
 
         _searchIcon = Ui.Icon(Icons.Search, 14);
@@ -99,7 +105,8 @@ internal sealed class MainWindow : Window
         };
         _search.TextChanged += (_, _) => ApplySearch();
 
-        var newTask = new Button
+        _newLabel = new TextBlock { Text = "New task", FontWeight = FontWeight.SemiBold };
+        var newTask = _newButton = new Button
         {
             Padding = new Thickness(10, 5),
             Margin = new Thickness(8, 0, 0, 0),
@@ -109,12 +116,12 @@ internal sealed class MainWindow : Window
             {
                 Orientation = Orientation.Horizontal,
                 Spacing = 6,
-                Children = { Ui.Icon(Icons.Add, 14, ThemeTokens.OnAccent), new TextBlock { Text = "New task", FontWeight = FontWeight.SemiBold } },
+                Children = { Ui.Icon(Icons.Add, 14, ThemeTokens.OnAccent), _newLabel },
             },
         };
         newTask.Classes.Add(Ui.AccentClass);
         ToolTip.SetTip(newTask, "New task (Ctrl+N)");
-        newTask.Click += (_, _) => NewTask();
+        newTask.Click += (_, _) => NewItem();
 
         _gear = Ui.IconButton(Icons.Settings, "Settings (Ctrl+,)", () => Navigate(_current == MainPage.Settings ? MainPage.Tasks : MainPage.Settings), 17);
         _gear.Margin = new Thickness(6, 0, 0, 0);
@@ -156,9 +163,12 @@ internal sealed class MainWindow : Window
         };
         Closed += (_, _) =>
         {
+            _notes.Leave(); // saves what's typed
             _shell.Store.Changed -= OnStoreChanged;
             _tasks.Detach();
             _board.Detach();
+            _calendar.Detach();
+            _notes.Detach();
         };
         UpdateCount();
         Navigate(MainPage.Tasks);
@@ -181,14 +191,32 @@ internal sealed class MainWindow : Window
         Visit(new Place(TabFor(_current), id));
     });
 
-    /// <summary>Opens a blank task over the current tab. Not a place in the history until it's created.</summary>
-    public void NewTask() => Guard(() =>
+    /// <summary>The time a task added by double-clicking a calendar day is due at.</summary>
+    private static readonly TimeOnly CalendarNewTaskTime = new(9, 0);
+
+    /// <summary>Opens a blank task over the current tab, due at <paramref name="due"/> if given. Not a place in the
+    /// history until it's created.</summary>
+    public void NewTask((DateOnly Date, TimeOnly? Time)? due = null) => Guard(() =>
     {
         // Back (or Cancel) from the draft returns to wherever you were, which is still the history's current place.
         MainPage tab = TabFor(_current);
-        var editor = new ItemEditor(_shell, null, created => FromDraft(tab, created), Label(tab));
+        var editor = new ItemEditor(_shell, null, created => FromDraft(tab, created), Label(tab), due);
         Show(tab, editor, forward: true);
     });
+
+    /// <summary>Opens Notes with a new note, the cursor in it.</summary>
+    public void NewNote() => Guard(() =>
+    {
+        Visit(new Place(MainPage.Notes));
+        _notes.NewNote();
+    });
+
+    // The title bar's accent button and Ctrl+N: a note on Notes, a task anywhere else.
+    private void NewItem()
+    {
+        if (_current == MainPage.Notes && _editor is null) NewNote();
+        else NewTask();
+    }
 
     // Every way out of an open task goes through here: an unsaved title or notes edit asks first (Save, Discard, or stay).
     private void Guard(Action go)
@@ -255,6 +283,8 @@ internal sealed class MainWindow : Window
         Show(place.Page, place.Page switch
         {
             MainPage.Kanban => _board,
+            MainPage.Calendar => _calendar,
+            MainPage.Notes => _notes,
             // Settings is rebuilt on each visit, so it shows the current settings (another window may have changed them).
             MainPage.Settings => new SettingsPage(_shell),
             _ => _tasks,
@@ -265,11 +295,16 @@ internal sealed class MainWindow : Window
     private void Show(MainPage tab, Control content, bool forward)
     {
         _editor = content as ItemEditor;
+        if (_view.Content == _notes && content != _notes) _notes.Leave(); // saves the open note, lets a blank one go
         if (tab != _current)
         {
             _current = tab;
             foreach ((MainPage p, Border t) in _tabs) PaintTab(t, p == tab);
             _gear.Background = tab == MainPage.Settings ? Ui.Brush(ThemeTokens.NavItemActiveBg) : Brushes.Transparent;
+            bool notes = tab == MainPage.Notes;
+            _search.PlaceholderText = notes ? "Search notes (Ctrl+F)" : "Search tasks (Ctrl+F)";
+            _newLabel.Text = notes ? "New note" : "New task";
+            ToolTip.SetTip(_newButton, notes ? "New note (Ctrl+N)" : "New task (Ctrl+N)");
         }
         _view.IsTransitionReversed = !forward;
         _view.Content = content;
@@ -280,7 +315,13 @@ internal sealed class MainWindow : Window
 
     private static MainPage TabFor(MainPage page) => page == MainPage.Settings ? MainPage.Tasks : page;
 
-    private static string Label(MainPage page) => page == MainPage.Kanban ? "Kanban" : "Tasks";
+    private static string Label(MainPage page) => page switch
+    {
+        MainPage.Kanban => "Kanban",
+        MainPage.Calendar => "Calendar",
+        MainPage.Notes => "Notes",
+        _ => "Tasks",
+    };
 
     private void UpdateNavButtons()
     {
@@ -306,6 +347,7 @@ internal sealed class MainWindow : Window
         if (_editor is not null) { _editor.Refresh(); return; } // the reminder countdown, revisits coming due
         if (_current == MainPage.Tasks) _tasks.Refresh();
         else if (_current == MainPage.Kanban) _board.Refresh();
+        else if (_current == MainPage.Calendar) _calendar.Refresh();
     }
 
     /// <summary>Closes without asking about unsaved edits (the app is exiting).</summary>
@@ -318,11 +360,22 @@ internal sealed class MainWindow : Window
     /// <summary>Headless render only.</summary>
     internal TasksView Tasks => _tasks;
 
+    /// <summary>Headless render only.</summary>
+    internal CalendarView Calendar => _calendar;
+
+    /// <summary>Headless render only.</summary>
+    internal NotesView Notes => _notes;
+
     /// <summary>Headless render only: the open task, if any.</summary>
     internal ItemEditor? Editor => _editor;
 
-    /// <summary>Headless render only: types into the search box.</summary>
-    internal void PoseSearch(string text) => _search.Text = text;
+    /// <summary>Headless render only: types into the search box, and lets the search run before the next pose (its
+    /// change arrives through the dispatcher, and would otherwise land after a pose that opens a task).</summary>
+    internal void PoseSearch(string text)
+    {
+        _search.Text = text;
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+    }
 
     /// <summary>Headless render only: steps back, as the back button does.</summary>
     internal void PoseBack() => GoBack();
@@ -337,6 +390,8 @@ internal sealed class MainWindow : Window
         _clearSearch.IsVisible = q.Length > 0;
         _tasks.SetQuery(q);
         _board.SetQuery(q);
+        _calendar.SetQuery(q);
+        _notes.SetQuery(q);
         // Searching from inside a task returns to its tab to show results, unless that would drop an unsaved edit.
         if (_editor is { HasPendingEdits: false }) Visit(new Place(_current));
     }
@@ -356,7 +411,7 @@ internal sealed class MainWindow : Window
     private void OnKey(object? sender, KeyEventArgs e)
     {
         bool ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
-        if (ctrl && e.Key == Key.N) { NewTask(); e.Handled = true; }
+        if (ctrl && e.Key == Key.N) { NewItem(); e.Handled = true; }
         else if (ctrl && e.Key == Key.F) { _search.Focus(); _search.SelectAll(); e.Handled = true; }
         else if (ctrl && e.Key == Key.OemComma) { Navigate(MainPage.Settings); e.Handled = true; }
         else if (e.KeyModifiers == KeyModifiers.Alt && e.Key == Key.Left) { GoBack(); e.Handled = true; }
@@ -364,6 +419,7 @@ internal sealed class MainWindow : Window
         else if (e.Key == Key.Escape)
         {
             if (_editor is not null) { _editor.HandleEscape(); e.Handled = true; }
+            else if (_current == MainPage.Notes && _notes.HandleEscape()) e.Handled = true;
             else if (!string.IsNullOrEmpty(_search.Text)) { _search.Text = ""; e.Handled = true; }
         }
     }

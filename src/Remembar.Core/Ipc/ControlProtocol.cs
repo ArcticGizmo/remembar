@@ -85,6 +85,12 @@ public sealed class ControlRequest
     public const string Link = "link";
     public const string Unlink = "unlink";
 
+    /// <summary>Opens the quick-add palette, as the strip's + does. No CLI verb: it's for perch's copy of the strip.</summary>
+    public const string QuickAdd = "quick-add";
+
+    /// <summary>Opens Notes with a new note, as the strip's note button does. No CLI verb, like <see cref="QuickAdd"/>.</summary>
+    public const string Note = "note";
+
     public string Command { get; set; } = "";
 
     /// <summary><c>add</c>: what was typed, read like quick add. <c>done</c>, <c>snooze</c>, <c>open</c>: the task, by id,

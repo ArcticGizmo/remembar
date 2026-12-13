@@ -28,6 +28,7 @@ public sealed class App : Application, IAppShell
     private SettingsStore? _settingsStore;
     private AppSettings _settings = new();
     private TodoStore? _store;
+    private Remembar.Notes.NoteStore? _notes;
     private INotifier? _notifier;
     private IStartupManager? _startup;
     private IGlobalHotkey? _hotkey;
@@ -94,6 +95,7 @@ public sealed class App : Application, IAppShell
         }
 
         _store = TodoStore.Load();
+        _notes = Remembar.Notes.NoteStore.Load();
         _sessions = new ClaudeSessionsService(this, PlatformServices.CreateProcessProbe(), PlatformServices.CreateClaudeLauncher(),
             PlatformServices.CreatePerch());
         _notifier = PlatformServices.CreateNotifier();
@@ -139,6 +141,8 @@ public sealed class App : Application, IAppShell
         var handler = new ControlHandler(_store!, () => _settings, TimeProvider.System, () => CultureInfo.CurrentCulture, AppVersion)
         {
             OpenWindow = id => OpenWindow(MainPage.Tasks, id),
+            ShowQuickAdd = ShowPalette,
+            NewNote = OpenNewNote,
             ItemGone = ItemGone,
             FindSession = link => _sessions!.Find(link),
         };
@@ -150,6 +154,7 @@ public sealed class App : Application, IAppShell
     // ── IAppShell ─────────────────────────────────────────────────────────────────────────────────────────
 
     TodoStore IAppShell.Store => _store!;
+    Remembar.Notes.NoteStore IAppShell.Notes => _notes!;
     AppSettings IAppShell.Settings => _settings;
     IStartupManager IAppShell.Startup => _startup!;
     string IAppShell.DataFolder => StateDirectory.Path;
@@ -212,6 +217,12 @@ public sealed class App : Application, IAppShell
     {
         _palette?.Dismiss();
         _windows?.Open(page, itemId);
+    }
+
+    public void OpenNewNote()
+    {
+        _palette?.Dismiss();
+        _windows?.Open(MainPage.Notes, null, w => w.NewNote());
     }
 
     public void ItemGone(string id) => _notifier?.RemoveReminder(id);
