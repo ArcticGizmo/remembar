@@ -164,7 +164,7 @@ fixture trees (`ClaudeSessionsTests`), including shared `sessions/` and `project
   told to open a particular Claude Code session (a deep link or a command line) is unknown. Find out before
   offering "Desktop" for a session that isn't running.
 - **One session on several tasks:** allowed. The session list in perch would then show more than one task.
-- **Seeding the first prompt:** the task title alone, or title and notes? Should it be editable before launch?
+- **Seeding the first prompt:** settled (step 4): the title and the notes, editable or clearable before launch.
 
 ## Should Remembar replace perch's to-do feature?
 

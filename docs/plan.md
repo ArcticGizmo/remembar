@@ -32,6 +32,10 @@ environment variable relocates that folder.
 | `ReminderMinutes` | Minutes before the due point to remind. Null means use the default (`[1440]`, 24 h); an empty list means never remind |
 | `SnoozedUntilUtc` | A one-off reminder set from a toast's Snooze |
 | `FiredReminders` | Keys of reminders already shown, so a restart doesn't repeat one |
+| `Stage` | To do / Doing / Done; one fact with `Completed` (change both through `TodoStore.SetStage`/`SetCompleted`) |
+| `Flags` | Markers (Waiting on, Blocker, Question, Other), each with a reason and an optional revisit reminder |
+| `Sessions` | Linked Claude Code sessions (`SessionLink`: id, folder, account, title); see `docs/claude-sessions-plan.md` |
+| `History` | Every change, recorded by the store (`TaskEvent`, shown as Activity) |
 | `Completed`, `CompletedUtc`, `CreatedUtc`, `UpdatedUtc` | Bookkeeping |
 
 - **Due dates are wall-clock local, not UTC.** An item due "Friday" stays on Friday if you change time
@@ -98,8 +102,8 @@ overridden before saving.
 
 ## Surfaces
 
-- **Tray:** left-click opens the palette. The menu has: Open, Add…, Show strip, Settings, Check for
-  updates, Exit.
+- **Tray:** left-click opens the palette. The menu has: Quick add, Open Remembar, Show today's summary,
+  Show strip, Settings…, Check for updates…, Exit.
 - **Quick-add palette (`Alt+Shift+R`, rebindable):** a borderless, topmost window centred on the
   active monitor.
   - **Input:** one text box with the live due-date chip; Enter adds the item.
@@ -107,18 +111,20 @@ overridden before saving.
     or Space marks an item done; Delete removes it.
   - **Dismissal:** Esc or clicking away dismisses the palette.
   - "Open remembar" opens the full window.
-- **The window (M2, since reshaped):** one per virtual desktop. An ochre-style title bar: the mark, the
-  tabs (**Tasks** now, **Kanban** next), "+ New task" and the gear for Settings.
+- **The window (M2, since reshaped):** one per virtual desktop. An ochre-style title bar: back/forward, the
+  mark, the **Tasks** and **Kanban** tabs, search (Ctrl+F), "+ New task" (Ctrl+N) and the gear for Settings (Ctrl+,).
   - **Tasks:** an add box over the list (Overdue / Coming up / Later); "Show completed" (off by default) adds
     the completed tasks underneath. Clicking a task opens it **full view**: title, one due-date input (type
     it or pick it), the reminders in force as rows (editing makes them the task's own; "Reset to my
     defaults"), notes, Mark done/Reopen and Delete. "New task" opens a blank one, created on "Create task".
-  - **Settings:** hotkey, default reminders, all-day reminder time, strip, start-up, theme, data folder.
+    The editor has since gained a status dropdown, flags, linked Claude sessions and an Activity history.
+  - **Settings:** quick-add shortcut, reminders (defaults, "Your day starts at"), strip, start-up, appearance,
+    Claude (accounts, where a resume opens) and About (build, updates).
 - **Strip (M3):** a slim bar on any screen edge, upright on the left and right, flat on the top and bottom:
   - **Overdue** (alarm clock, danger colour), **coming up** (calendar, warning), **later** (inbox, muted),
-    then a pencil.
-  - **Click** opens quick add, centred like the shortcut. The **pencil** opens the window on the most
-    pressing task. **Right-click** opens a menu.
+    then a +.
+  - **Click** opens the Tasks window. The **+** opens quick add, centred like the shortcut. **Right-click**
+    opens a menu.
   - **Drag** moves it; it snaps to the nearest edge of the monitor it's dropped on. Its placement is an edge,
     an end and a DIP offset, plus the monitor's bounds (perch's `PlacementMath` approach).
   - It hides when a full-screen app is in front and never reserves screen space.
@@ -131,24 +137,24 @@ remembar.slnx
 src/Remembar.Core              net10.0: model, store, settings, parser, buckets, planner, digest, platform interfaces
 src/Remembar.Platform.Windows  net10.0-windows: global hotkey, run-at-login, foreground activation, full-screen detection
 src/Remembar.App               net10.0-windows10.0.19041.0, exe "remembar": tray, palette, windows, toasts, Velopack
-src/Remembar.Cli               NativeAOT "remembar.com": add / list / done / snooze / open / watch --json
-tests/Remembar.Tests           xUnit over Core
+src/Remembar.Cli               NativeAOT "remembar.com": add / list / done / snooze / open / watch --json / link / unlink
+tests/Remembar.Tests           xUnit over Core and the CLI
 ```
 
 ## Milestones
 
-1. **M1 Foundations:** built (as of 2026-12-11).
+- **M1 Foundations:** built (as of 2026-12-11).
    - Core: model, store, settings, parser, buckets, reminder planner, digest. All unit-tested.
    - App: single instance, Velopack bootstrap, tray, theming, toasts with Done/Snooze/Open, startup digest,
      live reminders, run at login on first launch, the palette, and the `Alt+Shift+R` hotkey.
    - `remembar render <dir>` draws the palette headless to PNGs, so UI is checked without a display.
    - Installable local builds: `publish.bat [version] [x64|arm64]` (Velopack Setup.exe per architecture).
-2. **M2 Full window and settings:** built (2026-12-11). One main window per virtual desktop; a cog in the
+- **M2 Full window and settings:** built (2026-12-11). One main window per virtual desktop; a cog in the
    sidebar and the palette footer, and "Settings…" in the tray menu, open Settings.
    - the editor with per-item reminders, and completed history
    - the settings page, including hotkey rebinding and default reminders
-3. **M3 Strip:** built (2026-12-11). the three-counter edge strip, the digest card, full-screen hiding, and placement.
-4. **M4 Kanban:** built (2026-12-11).
+- **M3 Strip:** built (2026-12-11). the three-counter edge strip, the digest card, full-screen hiding, and placement.
+- **M4 Kanban:** built (2026-12-11).
    - **Board:** To do / Doing / Done columns, with due dates on the cards. The columns are fixed for now and
      may become editable later.
    - **Done is completed:** `TodoItem.Stage` and `Completed` are kept in step by the store. The UI says "done"
@@ -160,7 +166,7 @@ tests/Remembar.Tests           xUnit over Core
      typed like a due date. A revisit reminder fires then, with "Revisit later" (+`FollowUpDays`, default 2) and
      "Clear flag". The start-up summary counts revisits due. Done clears them.
    - **The Tasks list and quick add** show a Doing group first. The strip is unchanged.
-5. **M5 CLI and distribution:**
+- **M5 CLI and distribution:**
    - **CLI:** built (2026-12-11). `remembar.com` with `add` / `list` / `done` / `snooze` / `open` / `watch --json`.
      The CLI talks to the tray over a named pipe (`Core/Ipc`, per session, current user only) and the tray stays the
      single writer: it parses `add` like quick add and resolves a task (id, id prefix, or title words) itself.
@@ -182,7 +188,12 @@ tests/Remembar.Tests           xUnit over Core
      and, for an x64 install on ARM64, "Switch to the ARM64 build". A found version is remembered
      (`PendingUpdateVersion`) so it isn't announced twice. The portable zip is told, never rewritten; a dev build
      doesn't check. `REMEMBAR_UPDATE_SOURCE=<releases folder>` points it at a local feed for testing.
-6. **M6 Perch integration** (a perch-side plan, mirroring `perch/docs/sprig-integration-plan.md`):
+   - **v0.1.0 released** (2026-12-13): both architectures, NativeAOT `remembar.com` linked by `release.yml`.
+- **Claude sessions on a task:** built (2026-12-13), between M5 and M6; the plan and its record are
+  `docs/claude-sessions-plan.md`. Link Claude Code sessions to a task (picker or `remembar link`), see which are
+  running, resume or start one in Windows Terminal under the right account, and, with perch 0.6.27+, jump to a
+  running one or open it in a perch window. Settings → Claude names the accounts (or imports perch's).
+- **M6 Perch integration:** next, not started. Needs a perch-side plan, mirroring `perch/docs/sprig-integration-plan.md`:
    - perch runs one long-lived `remembar watch --json` child and folds its lines into a status
      (`RemembarStatusFold`, tested from NDJSON fixtures)
    - a collapsible overlay section, `OverlaySection.Remembar`, separate from perch's own Todo strip

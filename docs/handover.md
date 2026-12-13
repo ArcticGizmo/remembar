@@ -1,27 +1,27 @@
 # Handover
 
-Where Remembar stands, how to work on it, and what's next. Written 2026-12-11 at the end of the first
-working session, and updated the same day after the second (the M5 CLI). Read `CLAUDE.md` (the rules) and `docs/plan.md` (the design and milestones) alongside it.
+Where Remembar stands, how to work on it, and what's next. Last updated 2026-12-13, after the first release
+(v0.1.0). Read `CLAUDE.md` (the rules) and `docs/plan.md` (the design and milestones) alongside it.
 
 ## State
 
-- **M1–M4 are built** and on `main` on GitHub (`ArcticGizmo/remembar`, public):
-  - **M1 core and quick add:** the parser, reminders, the start-up summary, the quick-add palette.
-  - **Installable builds:** `publish.bat` packs a Velopack Setup.exe per architecture.
-  - **M2 the window and settings, M3 the strip, M4 Kanban:** done tasks, flags, search.
-  - **M5, most of it:** the CLI (`remembar.com`), the control pipe, the PATH entry, `remembar.com` in
-    `publish.bat`, `release.yml` and CI's ARM64 leg, and `install.ps1` (with `tools/test-install.ps1`, run in CI).
-  - **M5, the rest:** the in-app updater (`Services/UpdateService` + `InstallChannel`, Core `Updates/`), so M5 is
-    done.
-- **The version is 0.1.0 and nothing has been released yet** (no tags). Every change so far sits under
-  `## [Unreleased]` in `CHANGELOG.md`. **Only the user changes the version** (`/bump-version`); see
-  "Releasing".
-- 230 xUnit tests over Core and the CLI pass (`ControlPipeTests` drives the CLI against a real pipe server). Every window and strip orientation renders headless
-  (`remembar.exe render <dir>`).
+- **v0.1.0 is released** (2026-12-13) on GitHub (`ArcticGizmo/remembar`, public): Setup.exe and portable zip for
+  x64 (`win` channel) and ARM64 (`win-arm64`), the update feeds and `SHA256SUMS.txt`. `[Unreleased]` in
+  `CHANGELOG.md` is empty. **Only the user changes the version** (`/bump-version`); see "Releasing".
+- **Built:** M1 (core, parser, reminders, quick add), M2 (window, settings), M3 (strip), M4 (Kanban, flags, search,
+  history), M5 (CLI, control pipe, PATH entry, `install.ps1`, release pipeline, in-app updater), and Claude sessions on
+  a task (`docs/claude-sessions-plan.md`, including perch's jump/open, against perch 0.6.27).
+- **Next is M6, the perch integration.** Nothing is built and there's no perch-side plan yet; see "Next".
+- 404 xUnit tests over Core and the CLI pass (`ControlPipeTests` drives the CLI against a real pipe server). Every
+  window and strip orientation renders headless (`remembar.exe render <dir>`).
+- **The v0.1.0 tag moved once.** It was first pushed after #2 (a Release run at 04:27) and moved to #3's merge, whose
+  build is the published one. Anyone who installed the first build has a different 0.1.0, and the updater won't offer
+  them the second (same version); the next release fixes that.
+- **The dev icon tint is paused:** `DevChrome.TintIcons` is `false` so the dev tray shows the real logo while it's
+  tried out. Set it back to `true` once the logo is settled. A dev strip still gets a pink border.
 - **The user's machine** may still have a locally built **0.5.0** installed (from before the version reset).
-  Installing a 0.1.0 Setup over it is a downgrade, so they may need to uninstall first. Tasks and settings
-  live in `%APPDATA%\Remembar` and survive an uninstall.
-- `releases\` and `publish\` hold local build output (gitignored). The installers there predate the reset.
+  Installing 0.1.0 over it is a downgrade, so uninstall first. Tasks and settings live in `%APPDATA%\Remembar` and
+  survive an uninstall.
 
 ## How to work here
 
@@ -44,23 +44,20 @@ working session, and updated the same day after the second (the M5 CLI). Read `C
 
 ## Releasing
 
-- `/bump-version` (`.claude/skills/bump-version/SKILL.md`): only when the user asks.
-  - It derives the next version from the last tag. With no tags, the first release is the csproj's 0.1.0
-    unchanged.
-  - It turns `[Unreleased]` into a `## [vX.Y.Z] - date` section.
-- `/release-next-version` (`.claude/skills/release-next-version/SKILL.md`): PR → `ci.yml` green →
-  squash-merge → tag `vX.Y.Z` → `release.yml`.
-  - `release.yml` builds x64 (`win` channel) and ARM64 (`win-arm64`, on `windows-11-arm`) and publishes
-    one Release with both Setup.exe files, the portable zips, the update feed and `SHA256SUMS.txt`.
-  - Both skills are adapted from perch's, with gh-credential pushes, no mac job and remembar's paths.
-- **Neither workflow has run yet.** Expect to shake out small issues on the first PR and the first tag.
-  The action SHAs are copied from perch's (current) workflows; `dependabot.yml` keeps them fresh.
-- **Repo settings** differ from perch's: all merge types are allowed and merged branches aren't
-  auto-deleted. The user may want perch's settings (squash only, auto-delete); not changed here.
+- `/bump-version` (`.claude/skills/bump-version/SKILL.md`): only when the user asks. It derives the next version from
+  the last tag (now `v0.1.0`) and turns `[Unreleased]` into a `## [vX.Y.Z] - date` section.
+- `/release-next-version` (`.claude/skills/release-next-version/SKILL.md`): PR → `ci.yml` green → squash-merge →
+  tag `vX.Y.Z` → `release.yml`.
+  - `release.yml` builds x64 (`win` channel) and ARM64 (`win-arm64`, on `windows-11-arm`) and publishes one Release
+    with both Setup.exe files, the portable zips, the update feeds and `SHA256SUMS.txt`.
+  - **Both have run for real** (v0.1.0). NativeAOT `remembar.com` links on both legs ("Generating native code").
+  - `dependabot.yml` keeps the action SHAs fresh.
+- **Repo settings** still differ from perch's: all merge types are allowed and merged branches aren't auto-deleted
+  (checked 2026-12-13). The user may want perch's (squash only, auto-delete); not changed here.
 
 ## Decisions worth knowing (the why lives in `docs/plan.md` and `CLAUDE.md`)
 
-- **Remembar is the single source of truth for its tasks.** Perch and the future CLI go through the
+- **Remembar is the single source of truth for its tasks.** Perch and the CLI go through the
   running tray, never `todos.json`. It's local only, with no sync.
 - **Words:** the UI says **task** and **done**. The code keeps `TodoItem`/`TodoStore`/`Completed` and
   `todos.json` for stability.
@@ -105,6 +102,9 @@ working session, and updated the same day after the second (the M5 CLI). Read `C
   settings load). Keep the `JsonStringEnumMemberName` attributes.
 - **Shell commands:** a bare `cat > file` with no heredoc waits on stdin forever. Use heredocs, or
   `< /dev/null`.
+- **A pwsh step's last `$LASTEXITCODE` is its result.** CI's smoke run expects `remembar.com list` to exit 1 (no
+  tray), and the step failed on that expected 1 until it ended with `exit 0`. Do the same in any step that checks
+  for a non-zero code.
 - **Line endings and encoding:** batch files must stay CRLF (`.gitattributes`). Release scripts and
   workflows stay ASCII. Core `.cs` files carry a UTF-8 BOM; App files mostly don't.
 
@@ -121,9 +121,6 @@ These were built and render headless, but only the user can confirm them:
 - **Page transitions and history:** the slide's feel at real frame rates (220 ms in, 140 ms out, 36 px), and the
   mouse's side buttons for back/forward. The headless render runs a burst of navigation with transitions on
   (`main_nav_settled.png`) to prove a mid-slide navigation neither throws nor leaves a page half-drawn.
-- **NativeAOT linking:** this machine has no C++ build tools, so `publish.bat` falls back to a single-file
-  `remembar.com`. ILC compiles it with no AOT warnings; CI's ARM64 leg and `release.yml` do the real link.
-
 - **Input:** the global hotkey and rebinding it, and focus when the palette opens from a second launch.
 - **Notifications:** Done, Snooze, a revisit's "Revisit later" and "Clear flag", and clicking a reminder to open its task.
 - **The strip:** dragging across edges and monitors (and the snap preview, especially across monitors with
@@ -137,38 +134,32 @@ These were built and render headless, but only the user can confirm them:
 - **The board:** Kanban drag and drop.
 - **Windows:** one window per virtual desktop.
 - **Start with Windows** on an installed build.
+- **Claude sessions:** linking, resume and start in Windows Terminal, and perch's Jump / Open (perch keeps a test
+  script for its half in `../perch/docs/remembar-sessions-testing.md`).
+- **`install.ps1`** against the real GitHub release (it was only tested against a local `releases\`).
 - **The updater:** a real check, download and restart (Update now and the toast's click), the portable copy's
-  message, and the switch to ARM64 on an ARM64 PC with an x64 install.
+  message, and the switch to ARM64 on an ARM64 PC with an x64 install. This needs a release newer than 0.1.0 to
+  update to, or `REMEMBAR_UPDATE_SOURCE` pointed at a local `releases\` with a newer build.
 
-## Next: M5, the CLI and distribution (see `docs/plan.md`)
+## Next: M6, the perch integration (see `docs/plan.md`)
 
-1. **CLI: done.** See `docs/plan.md` M5 for the contract (`watch --json` sends a whole snapshot per line,
-   and a `tray` line while the tray is away; exit codes 0–4).
-   - The pipe server lives in Core (`Ipc/ControlServer`), not the app, so tests run it without a tray. The app
-     only wires it: requests run on the UI thread via the dispatcher, and it publishes on `Store.Changed` and
-     every reminder tick.
-   - Ideas not built: `doing`/`reopen` verbs, `add --notes`. Perch's M6 may want `doing`.
-2. **`install.ps1`: done,** ported from perch (resolves the release, picks the architecture's Setup.exe,
-   verifies `SHA256SUMS.txt`). `tools/test-install.ps1` passes 48/48 locally against the packed `releases\`.
-   - It tells people to update by running it again. When the updater lands, say "Check for updates" instead
-     (the closing lines of `Install-Remembar`, and the description block).
-   - Run its tests under Windows PowerShell 5.1, not from pwsh directly (see the note at its top).
-   - Not run for real yet: there's no GitHub release for it to find until the first tag.
-3. **In-app updates: done.** perch's `UpdateService` and `InstallChannel` (a portable copy is told, never rewritten),
-   `NativeBuild` (an emulated x64 install is offered the switch to ARM64), "Check for updates…" in the tray and the
-   state on Settings → About (posed headless as `main_settings_update_*.png`).
-   - **Not run for real:** there's no release to update from until the first tag. To try it before then, install an
-     older local build, `publish.bat` a newer one, and set `REMEMBAR_UPDATE_SOURCE` to the `releases\` folder for
-     the installed tray (the tray menu and About both flag a local feed).
-   - `install.ps1` and the README now say it updates itself.
-4. **Claude sessions on a task:** planned in `docs/claude-sessions-plan.md` (link, start and open sessions from a
-   task across config dirs and accounts; terminal, perch or Desktop; two small perch changes).
-5. Then **M6, the perch integration:** a perch-side plan mirroring `perch/docs/sprig-integration-plan.md`.
+1. **Write the perch-side plan** in `../perch/docs/` (say `remembar-integration-plan.md`), mirroring
+   `sprig-integration-plan.md`: one long-lived `remembar watch --json` child folded by a tested
+   `RemembarStatusFold`, an `OverlaySection.Remembar`, actions through `remembar <verb> --json`, off by default.
+2. **One edge surface:** Remembar's strip hides while perch's sidebar shows its counts, and returns when the
+   integration is off. Remembar needs a way to be told (or to notice) this.
+3. **One to-do list:** perch's built-in to-dos step aside while the integration is on, with a one-time import into
+   Remembar (`docs/claude-sessions-plan.md`, "Should Remembar replace perch's to-do feature?").
+4. **Remembar-side pieces M6 will likely want:** `doing` and `reopen` verbs, `add --notes` (the import keeps
+   descriptions), and a sessions field on `TaskSnapshot` if perch shows linked tasks on its session rows (add fields;
+   `schema` 1 is a public contract).
+5. **Sessions follow-ups:** a way for a running session to link itself (a hook or slash command passing its own id),
+   and whether Claude Desktop can be told to open a given session.
 
 ## Open ideas, not committed to
 
-- **The logo** is a placeholder (it reads a bit like a traffic light; regenerate from `remembar.svg` with
-  `tools\gen-icons.cmd`).
+- **The logo** was redrawn for v0.1.0 (one solid blue, a bigger toggle and tick) and is being tried out; regenerate
+  from `remembar.svg` with `tools\gen-icons.cmd`.
 - **Recurrence** ("every Monday"): the parser and model leave room for it.
 - **Kanban columns** the user can edit. They're fixed for now, by agreement.
 - **A Doing counter on the strip.** Agreed against for now.
