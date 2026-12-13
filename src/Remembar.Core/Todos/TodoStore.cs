@@ -76,6 +76,8 @@ public sealed class TodoStore
     internal static void Normalise(TodoItem item)
     {
         item.Flags ??= [];
+        item.Sessions ??= [];
+        foreach (SessionLink s in item.Sessions) s.FormerIds ??= [];
         if (item.Waiting is { } w)
         {
             item.Flags.Insert(0, new TaskFlag
@@ -186,6 +188,52 @@ public sealed class TodoStore
     }
 
     public bool Snooze(string id, DateTime untilUtc) => Update(id, t => t.SnoozedUntilUtc = untilUtc);
+
+    /// <summary>Links a Claude Code session to a task, stamped now. False when there's no such task or that session is
+    /// already linked to it (one session may still be linked to several tasks).</summary>
+    public bool LinkSession(string id, SessionLink link)
+    {
+        if (Get(id) is not { } item || item.Sessions.Any(s => s.SessionId == link.SessionId)) return false;
+        SessionLink added = link.Clone();
+        added.LinkedUtc = _clock.GetUtcNow().UtcDateTime;
+        return Update(id, t => t.Sessions.Add(added));
+    }
+
+    public bool UnlinkSession(string id, string sessionId)
+    {
+        if (Get(id)?.Sessions.Find(s => s.SessionId == sessionId) is null) return false;
+        return Update(id, t => t.Sessions.RemoveAll(s => s.SessionId == sessionId));
+    }
+
+    /// <summary>
+    /// Moves a link on to the id a <c>/clear</c> gave its session (the old id is kept in
+    /// <see cref="SessionLink.FormerIds"/>), and records the process it's running in. Quiet in the history: it's the same
+    /// session carrying on. False when there's no such link, or the new id is already linked to the task.
+    /// </summary>
+    public bool RebindSession(string id, string oldSessionId, string newSessionId, int? pid = null, long? startedAtMs = null)
+    {
+        if (Get(id) is not { } item || item.Sessions.Find(s => s.SessionId == oldSessionId) is null) return false;
+        if (oldSessionId == newSessionId || item.Sessions.Any(s => s.SessionId == newSessionId)) return false;
+        return Update(id, t =>
+        {
+            SessionLink link = t.Sessions.First(s => s.SessionId == oldSessionId);
+            link.FormerIds.Add(oldSessionId);
+            link.SessionId = newSessionId;
+            if (pid is not null) (link.Pid, link.StartedAtMs) = (pid, startedAtMs);
+        });
+    }
+
+    /// <summary>Records the process a linked session is running in (so a later <c>/clear</c> can be followed), and its
+    /// current title. Bookkeeping: saved without touching the history or the task's <see cref="TodoItem.UpdatedUtc"/>.</summary>
+    public bool NoteSessionSeen(string id, string sessionId, int? pid, long? startedAtMs, string? title)
+    {
+        if (Get(id)?.Sessions.Find(s => s.SessionId == sessionId) is not { } link) return false;
+        if (link.Pid == pid && link.StartedAtMs == startedAtMs && (title is null || link.Title == title)) return false;
+        (link.Pid, link.StartedAtMs) = (pid, startedAtMs);
+        if (title is not null) link.Title = title;
+        Commit();
+        return true;
+    }
 
     public bool Delete(string id)
     {

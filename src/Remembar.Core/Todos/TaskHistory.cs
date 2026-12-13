@@ -43,6 +43,8 @@ public static class TaskHistory
     public const string FlagRemoved = "flag-removed";
     public const string FlagChanged = "flag-changed";
     public const string FlagRevisit = "flag-revisit";
+    public const string SessionLinked = "session-linked";
+    public const string SessionUnlinked = "session-unlinked";
 
     /// <summary>The most entries a task keeps; the oldest go first.</summary>
     public const int Limit = 200;
@@ -77,6 +79,13 @@ public static class TaskHistory
             string? v0 = DueValue(old.RevisitDate, old.RevisitTime), v1 = DueValue(f.RevisitDate, f.RevisitTime);
             if (v0 != v1) Add(FlagRevisit, v0, v1, FlagText.Describe(f));
         }
+
+        // A /clear moving a link to its new id is the same session carrying on, not an unlink and a link.
+        var linkedNow = new HashSet<string>(after.Sessions.Select(s => s.SessionId).Concat(after.Sessions.SelectMany(s => s.FormerIds)));
+        var linkedBefore = new HashSet<string>(before.Sessions.Select(s => s.SessionId).Concat(before.Sessions.SelectMany(s => s.FormerIds)));
+        foreach (SessionLink s in before.Sessions.Where(s => !linkedNow.Contains(s.SessionId))) Add(SessionUnlinked, null, s.SessionId, s.DisplayName);
+        foreach (SessionLink s in after.Sessions.Where(s => !linkedBefore.Contains(s.SessionId) && !s.FormerIds.Any(linkedBefore.Contains)))
+            Add(SessionLinked, null, s.SessionId, s.DisplayName);
         return events;
     }
 
@@ -114,6 +123,8 @@ public static class TaskHistory
             FlagRemoved => $"Flag cleared: {e.Subject}",
             FlagChanged => $"Flag changed from “{e.From}”",
             FlagRevisit => e.To is null ? $"Revisit removed for {e.Subject}" : $"Revisit for {e.Subject} moved to {When(e.To)}",
+            SessionLinked => $"Claude session linked: {e.Subject}",
+            SessionUnlinked => $"Claude session unlinked: {e.Subject}",
             _ => e.Kind,
         };
     }

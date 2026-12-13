@@ -20,6 +20,9 @@ internal sealed class SettingsPage : ScrollViewer
 {
     private readonly IAppShell _shell;
 
+    /// <summary>The Claude card, for the headless renderer.</summary>
+    internal ClaudeSettingsCard Claude { get; }
+
     // Fluent styles a ScrollViewer by its exact type, so a subclass must claim that type to get the template (the
     // scroll presenter and bars). Without this the page laid out unscrollable: extent 0, wheel ignored.
     protected override Type StyleKeyOverride => typeof(ScrollViewer);
@@ -145,6 +148,7 @@ internal sealed class SettingsPage : ScrollViewer
                     stripReset),
                 Card("Start-up", Icons.Power, login, loginNote, digest),
                 Card("Appearance", Icons.Palette, Row("Theme", theme)),
+                Card("Claude", Icons.Terminal, Claude = new ClaudeSettingsCard(shell)),
                 Card("About", Icons.Info,
                     new TextBlock { Text = $"Remembar {App.AppVersion}{(DevChrome.Active ? " (dev build)" : "")}", Foreground = Ui.Brush(ThemeTokens.TextPrimary) },
                     new UpdatePanel(shell.Updates),

@@ -109,6 +109,9 @@ public sealed class TodoItem
     /// <summary>Its flags, in the order they were raised.</summary>
     public List<TaskFlag> Flags { get; set; } = [];
 
+    /// <summary>The Claude Code sessions linked to it, in the order they were linked.</summary>
+    public List<SessionLink> Sessions { get; set; } = [];
+
     /// <summary>What happened to it, oldest first (see <see cref="TaskHistory"/>). Recorded by the store.</summary>
     public List<TaskEvent> History { get; set; } = [];
 
@@ -143,6 +146,7 @@ public sealed class TodoItem
         SnoozedUntilUtc = SnoozedUntilUtc,
         Stage = Stage,
         Flags = Flags.Select(fl => fl.Clone()).ToList(),
+        Sessions = Sessions.Select(s => s.Clone()).ToList(),
         History = History.Select(e => e.Clone()).ToList(),
         Waiting = Waiting?.Clone(),
         FiredReminders = [.. FiredReminders],

@@ -120,6 +120,51 @@ public interface IWindowChrome
     void MakeToolWindowNoActivate(nint hwnd);
 }
 
+/// <summary>Whether a process is still running: how a Claude Code session file's process is told to be alive.</summary>
+public interface IProcessProbe
+{
+    /// <summary>True when <paramref name="pid"/> is a live process and, when <paramref name="startedUtc"/> is given, not a
+    /// later process that inherited a recycled pid (one that started well after that).</summary>
+    bool IsAlive(int pid, DateTime? startedUtc);
+}
+
+/// <summary>How a terminal launch for a Claude session went.</summary>
+public enum LaunchOutcome
+{
+    Started,
+    /// <summary>The <c>claude</c> CLI isn't on PATH.</summary>
+    NoClaude,
+    /// <summary>The session's folder doesn't exist.</summary>
+    NoFolder,
+    /// <summary>The account's path or the prompt holds something that can't safely go on a command line.</summary>
+    Unsafe,
+    /// <summary>No terminal would start.</summary>
+    Failed,
+}
+
+/// <summary>Opens a terminal running Claude Code: Windows Terminal, else a console window.</summary>
+public interface IClaudeLauncher
+{
+    /// <summary>Runs <c>claude &lt;claudeArgs&gt;</c> (already-checked tokens) in <paramref name="cwd"/>, under
+    /// <paramref name="configDir"/> as <c>CLAUDE_CONFIG_DIR</c> when given, with <paramref name="prompt"/> as its opening
+    /// prompt when given.</summary>
+    LaunchOutcome Launch(string cwd, string claudeArgs, string? configDir, string? prompt);
+}
+
+/// <summary>
+/// Perch, when installed: hands it a Claude session to bring forward (if running) or open (in its window or a terminal),
+/// over its control pipe, or by starting it with the request when it isn't running.
+/// </summary>
+public interface IPerch
+{
+    /// <summary>True when perch is installed (its exe was found).</summary>
+    bool IsInstalled { get; }
+
+    /// <summary>Asks perch to open <paramref name="sessionId"/> in <paramref name="cwd"/>. Blocks while perch answers (it
+    /// may wait a few seconds for its first scan), so call it off the UI thread. Never throws.</summary>
+    Remembar.Claude.PerchReply Open(string cwd, string sessionId, Remembar.Claude.PerchTarget target);
+}
+
 /// <summary>Spots a full-screen app (a game, a video, a presentation) in front, so the strip can step aside.</summary>
 public interface IFullscreenDetector
 {

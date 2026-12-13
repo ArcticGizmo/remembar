@@ -9,21 +9,22 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
 
 - `src/Remembar.Core/`: plain `net10.0`, no Win32, no Avalonia. `Todos/` (model, `TodoStore`, buckets),
   `Parsing/` (`DueParser`, `DueFormat`), `Reminders/` (planner, digest, snooze), `Settings/`, `Store/`
-  (`StateDirectory`), `Updates/` (`BuildIdentity`, `NativeBuild`, `UpdateFeed`: the updater's pure parts), `Platform/` (the interfaces the app resolves, and `PathEntries`), `Ipc/` (the control pipe:
+  (`StateDirectory`), `Updates/` (`BuildIdentity`, `NativeBuild`, `UpdateFeed`: the updater's pure parts), `Claude/`
+  (`ClaudeConfigSet`, `ClaudeSessionReader`: Claude Code sessions on disk, for linking them to tasks), `Platform/` (the interfaces the app resolves, and `PathEntries`), `Ipc/` (the control pipe:
   `ControlProtocol`, `ControlServer`/`ControlClient`, `ControlHandler`, `TaskSnapshot`, `TaskTarget`), `Diagnostics`.
 - `src/Remembar.Platform.Windows/`: Win32 implementations of the Core interfaces (hotkey, run-at-login,
   foreground activation, cursor, the PATH entry).
-- `src/Remembar.Cli/`: **`remembar.com`**, the NativeAOT command line (`add`/`list`/`done`/`snooze`/`open`/`watch`).
+- `src/Remembar.Cli/`: **`remembar.com`**, the NativeAOT command line (`add`/`list`/`done`/`snooze`/`open`/`watch`/`link`/`unlink`).
   It only talks to the tray over the control pipe; publishing renames `remembar-cli.exe` to `remembar.com`, beside
   `remembar.exe`. A shell resolves a bare `remembar` to the `.com`, so it forwards bare `remembar` and `render` to the exe.
 - `src/Remembar.App/`: the head (exe **`remembar`**). `Program` (Velopack + single instance + `render`),
   `App.axaml.cs` (tray/hotkey/toast wiring, and the windows' `IAppShell`), `PlatformServices` (composition root),
   `Services/` (`IAppShell`, `MainWindowHost`, `ReminderService`, `StripController`, `UpdateService` +
-  `InstallChannel` + `IUpdater`, the Velopack updater), `Views/` (`QuickAddWindow` the
+  `InstallChannel` + `IUpdater`, the Velopack updater, `ClaudeSessions`: sessions read off the UI thread), `Views/` (`QuickAddWindow` the
   palette, `StripWindow` + `DigestCard` the strip and its start-up summary, `MainWindow` (title bar with back/forward and
   tabs; browser-style history via Core `Navigation/History`, pages changing through `SlideFade`) with
   `TasksView` (the list), `KanbanView` (the board, hand-rolled drag) and `SettingsPage`; a task opens full view
-  in `ItemEditor` (using `DueField` and `ReminderListEditor`) over whichever tab it came from; and
+  in `ItemEditor` (using `DueField`, `ReminderListEditor` and `SessionsPanel`) over whichever tab it came from; and
   `Ui`: token brushes, vector `Icons`, bucket icon/label/colour, shared control shapes), `Notifications/WindowsToastNotifier`, `Rendering/HeadlessRenderer`.
 - `tests/Remembar.Tests/`: xUnit over Core and the CLI (`ControlPipeTests` runs the CLI against a real
   `ControlServer` on a pipe of its own, so the tray's side is proven without starting the tray).

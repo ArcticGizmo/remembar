@@ -121,6 +121,8 @@ jobs:
           # No tray runs on CI, so a list must say so, with exit code 1.
           ./publish/remembar.com list
           if ($LASTEXITCODE -ne 1) { throw "remembar.com list with no tray exited $LASTEXITCODE, expected 1" }
+          # That expected 1 is still the last exit code, which the step would otherwise report as a failure.
+          exit 0
 
       # Runs the published ARM64 build headless: `render` paints every window through the ARM64 Skia/HarfBuzz natives
       # to PNGs, touching no display, tray or state. remembar.exe is GUI-subsystem, so PowerShell neither waits for it

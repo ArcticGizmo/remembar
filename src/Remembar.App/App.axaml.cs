@@ -37,6 +37,7 @@ public sealed class App : Application, IAppShell
     private StripController? _strip;
     private ControlServer? _control;
     private UpdateService? _updates;
+    private ClaudeSessionsService? _sessions;
     private NativeMenuItem? _updateItem;
     private NativeMenuItem? _stripItem;
     private TrayIcon? _tray;
@@ -93,6 +94,8 @@ public sealed class App : Application, IAppShell
         }
 
         _store = TodoStore.Load();
+        _sessions = new ClaudeSessionsService(this, PlatformServices.CreateProcessProbe(), PlatformServices.CreateClaudeLauncher(),
+            PlatformServices.CreatePerch());
         _notifier = PlatformServices.CreateNotifier();
         _notifier.Activated += a => Dispatcher.UIThread.Post(() => OnNotification(a));
 
@@ -137,6 +140,7 @@ public sealed class App : Application, IAppShell
         {
             OpenWindow = id => OpenWindow(MainPage.Tasks, id),
             ItemGone = ItemGone,
+            FindSession = link => _sessions!.Find(link),
         };
         _control = new ControlServer(ControlEndpoint.Default, handler, a => Dispatcher.UIThread.InvokeAsync(a).GetTask());
         _store!.Changed += _control.Publish;
@@ -150,6 +154,15 @@ public sealed class App : Application, IAppShell
     IStartupManager IAppShell.Startup => _startup!;
     string IAppShell.DataFolder => StateDirectory.Path;
     IUpdater IAppShell.Updates => _updates!;
+    IClaudeSessions IAppShell.Sessions => _sessions!;
+
+    Remembar.Claude.ClaudeConfigSet IAppShell.ClaudeConfigs() => Remembar.Claude.ClaudeConfigSet.Build(
+        Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR"),
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+        _settings.ClaudeConfigDirs, labels: _settings.ClaudeConfigLabels);
+
+    Remembar.Claude.PerchClaudeConfig? IAppShell.Perch() => Remembar.Claude.PerchClaudeConfig.Load(
+        Remembar.Claude.PerchClaudeConfig.FolderIn(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)));
 
     public event Action? SettingsChanged;
 

@@ -18,7 +18,7 @@ internal sealed class Args
     public List<string> Positional { get; } = new();
 
     /// <summary>Flags that take a value when present. Anything else is treated as boolean.</summary>
-    private static readonly HashSet<string> ValueFlags = new(StringComparer.Ordinal) { };
+    private static readonly HashSet<string> ValueFlags = new(StringComparer.Ordinal) { "--session" };
 
     public static Args Parse(string[] argv)
     {

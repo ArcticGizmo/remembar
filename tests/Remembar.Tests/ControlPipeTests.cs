@@ -26,7 +26,12 @@ public sealed class ControlPipeTests : IDisposable
         Directory.CreateDirectory(_dir);
         var clock = new FixedClock(Now);
         _store = TodoStore.LoadFrom(Path.Combine(_dir, "todos.json"), clock);
-        var handler = new ControlHandler(_store, () => new AppSettings(), clock, () => CultureInfo.InvariantCulture, "9.9.9");
+        var handler = new ControlHandler(_store, () => new AppSettings(), clock, () => CultureInfo.InvariantCulture, "9.9.9")
+        {
+            FindSession = link => new Remembar.Claude.SessionLookup(link.SessionId == Session
+                ? new Remembar.Claude.ClaudeSessionInfo(Session, @"C:\work\remembar", "Strip fix", null, true, 4100, 1_765_000_000_000, Now, null)
+                : null),
+        };
         // Stands in for the UI dispatcher: one thing at a time, like the tray's UI thread.
         _server = new ControlServer(_endpoint, handler, a =>
         {
@@ -117,6 +122,28 @@ public sealed class ControlPipeTests : IDisposable
         var stderr = new StringWriter();
         int code = Program.Run(argv, new Output(stdout, stderr, colour: false), _endpoint);
         return (code, stdout.ToString(), stderr.ToString());
+    }
+
+    private const string Session = "aaaaaaaa-1111-4111-8111-111111111111";
+
+    [Fact]
+    public void Cli_links_and_unlinks_a_session()
+    {
+        Cli("add", "strip bug");
+        var (code, output, err) = Cli("link", "strip", "--session", Session);
+        Assert.True(code == ExitCode.Ok, err);
+        Assert.Contains("Linked", output);
+        Assert.Contains("Strip fix", output);
+        Assert.Equal(4100, Assert.Single(_store.All[0].Sessions).Pid);
+
+        Assert.Contains("Already linked", Cli("link", "strip", $"--session={Session}").Out);
+        Assert.Equal(ExitCode.UnknownTarget, Cli("link", "strip", "--session", "bbbbbbbb-0000").Code);
+        Assert.Equal(ExitCode.BadUsage, Cli("link", "strip").Code);
+
+        (code, output, _) = Cli("unlink", "strip", "--session", "aaaaaaaa", "--json");
+        Assert.Equal(ExitCode.Ok, code);
+        Assert.Contains("\"ok\":true", output);
+        Assert.Empty(_store.All[0].Sessions);
     }
 
     [Fact]

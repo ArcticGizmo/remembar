@@ -27,6 +27,9 @@
     <OptimizationPreference>Size</OptimizationPreference>
     <EnableAotAnalyzer>true</EnableAotAnalyzer>
     <TrimmerSingleWarn>false</TrimmerSingleWarn>
+    <!-- Without -p:Version (a plain build, CI's publish), take the app's, so remembar.com never claims a version
+         remembar.exe isn't (the SDK would say 1.0.0). A publish's -p:Version is a global property and wins. -->
+    <Version Condition="'$(Version)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)..\Remembar.App\Remembar.App.csproj')), '&lt;Version&gt;([^&lt;]+)&lt;/Version&gt;').Groups[1].Value)</Version>
   </PropertyGroup>
 
   <ItemGroup>

@@ -5,6 +5,7 @@ using Avalonia.Headless;
 using Avalonia.Threading;
 using Remembar.App.Services;
 using Remembar.App.Views;
+using Remembar.Claude;
 using Remembar.Platform;
 using Remembar.Settings;
 using Remembar.Store;
@@ -34,6 +35,7 @@ internal static class HeadlessRenderer
         ThemeManager.Initialize(Application.Current!, PaletteCatalog.Find(themeId ?? "aurora-dark") ?? PaletteCatalog.Default);
 
         var shell = new RenderShell(SampleStore());
+        ((FakeSessions)shell.Sessions).Store = shell.Store;
 
         // The palette
         var palette = new QuickAddWindow(shell, new NoActivator(), new NoCursor());
@@ -92,6 +94,24 @@ internal static class HeadlessRenderer
         main.Editor!.PoseReminders();
         Capture(main, outDir, "main_task_reminders_dialog.png");
         main.Editor!.Leave();
+        // Claude sessions on a task: one running, one gone from this PC; then the picker, all of it and filtered.
+        main.Navigate(MainPage.Tasks, shell.Store.All.First(t => t.Sessions.Count > 0).Id);
+        Capture(main, outDir, "main_task_sessions.png");
+        main.Editor!.PoseLinkPicker();
+        Capture(main, outDir, "main_task_link_picker.png");
+        main.Editor!.Leave();
+        main.Editor!.PoseLinkPicker("perch");
+        Capture(main, outDir, "main_task_link_picker_filtered.png");
+        main.Editor!.Leave();
+        main.Editor!.PoseStartSession();
+        Capture(main, outDir, "main_task_start_session.png");
+        main.Editor!.Leave();
+        main.Editor!.PoseLaunchProblem();
+        Capture(main, outDir, "main_task_launch_problem.png");
+        main.Editor!.Leave();
+        main.Editor!.PoseJump();
+        Capture(main, outDir, "main_task_jump.png");
+        main.Navigate(MainPage.Tasks, shell.Store.All.First(t => t.Flags.Count > 1).Id);
         main.Editor!.PosePendingTitle("Get the roofing quote signed and filed"); // ✓ / ✗ under the title
         Capture(main, outDir, "main_task_pending_title.png");
         main.Navigate(MainPage.Kanban); // leaving with it unsaved asks first
@@ -117,7 +137,7 @@ internal static class HeadlessRenderer
 
         // Settings → About's updater, tall enough to show the card: found, running, and an x64 copy on ARM64 with a
         // local test feed and a failed check.
-        var about = new MainWindow(shell) { Height = 1500 };
+        var about = new MainWindow(shell) { Height = 1900 };
         about.Show();
         shell.FakeUpdates.Pose(pending: "0.2.0", checkedAt: DateTime.Today.AddHours(10).AddMinutes(42));
         about.Navigate(MainPage.Settings);
@@ -217,6 +237,12 @@ internal static class HeadlessRenderer
         store.Add("Book dentist", today.AddDays(9));
         TodoItem notes = store.Add("Read the Avalonia 12 migration notes");
         store.Update(notes.Id, t => t.Notes = "Especially the WindowDecorations rename");
+        TodoItem strip = store.Add("Strip snap preview flickers on the top edge", today.AddDays(3));
+        store.SetStage(strip.Id, TaskStage.Doing);
+        store.LinkSession(strip.Id, FakeSessions.Sessions[0].ToLink());
+        store.LinkSession(strip.Id, FakeSessions.Sessions[3].ToLink()); // stopped: it can be resumed
+        store.LinkSession(strip.Id, new SessionLink { SessionId = "99999999-0000-4000-8000-000000000000", Cwd = @"C:\work\remembar", Title = "First go at the ghost window" });
+        store.Update(strip.Id, t => t.Sessions[^1].LinkedUtc = DateTime.UtcNow.AddDays(-20)); // long gone, not "starting"
         foreach (string done in (string[])["Water the plants", "Pay the power bill", "Reply to Sam"])
             store.SetCompleted(store.Add(done).Id, true);
         // An old one: done a week ago, so it's off the board's Done column but still found by search.
@@ -229,11 +255,27 @@ internal static class HeadlessRenderer
     private sealed class RenderShell(TodoStore store) : IAppShell
     {
         public TodoStore Store { get; } = store;
-        public AppSettings Settings { get; } = new();
+        public AppSettings Settings { get; } = new()
+        {
+            ClaudeConfigDirs = [@"C:\Users\you\.claude-envs\envs\work", @"C:\Users\you\.claude-envs\envs\personal"],
+            ClaudeConfigLabels = [new Remembar.Claude.ConfigDirLabel { Path = @"C:\Users\you\.claude-envs\envs\work", Label = "Work" }],
+        };
         public IStartupManager Startup { get; } = new NoStartup();
         public string DataFolder => StateDirectory.Path;
         public FakeUpdater FakeUpdates { get; } = new();
         public IUpdater Updates => FakeUpdates;
+        public IClaudeSessions Sessions { get; } = new FakeSessions();
+
+        // Two accounts besides the primary, one named, and perch installed with one more to import. Made-up paths: the
+        // render never looks at the real ~/.claude.
+        private const string Home = @"C:\Users\you";
+        public Remembar.Claude.ClaudeConfigSet ClaudeConfigs() =>
+            Remembar.Claude.ClaudeConfigSet.Build(null, Home, Settings.ClaudeConfigDirs, p => p, Settings.ClaudeConfigLabels);
+        public Remembar.Claude.PerchClaudeConfig? Perch() => new()
+        {
+            ConfigDirs = [Home + @"\.claude-envs\envs\client"],
+            Labels = [new Remembar.Claude.ConfigDirLabel { Path = Home + @"\.claude-envs\envs\client", Label = "Client" }],
+        };
         public event Action? SettingsChanged;
         public void SaveSettings() => SettingsChanged?.Invoke();
         public bool TrySetHotkey(HotkeyChord chord) { Settings.QuickAddHotkey = chord; return true; }
@@ -242,6 +284,45 @@ internal static class HeadlessRenderer
         public void ShowPalette() { }
         public void OpenWindow(MainPage page, string? itemId = null) { }
         public void ItemGone(string id) { }
+    }
+
+    /// <summary>Made-up Claude sessions across three accounts, relative to now.</summary>
+    private sealed class FakeSessions : IClaudeSessions
+    {
+        private static readonly Remembar.Claude.ClaudeConfigDir Primary = new(@"C:\Users\you\.claude", @"C:\Users\you\.claude", true);
+        private static readonly Remembar.Claude.ClaudeConfigDir Work = new(@"C:\Users\you\.claude-envs\envs\work", @"C:\Users\you\.claude-envs\envs\work", false, "Work");
+        private static readonly Remembar.Claude.ClaudeConfigDir Personal = new(@"C:\Users\you\.claude-envs\envs\personal", @"C:\Users\you\.claude-envs\envs\personal", false);
+
+        private static Remembar.Claude.ClaudeSessionInfo S(string id, string cwd, string? title, Remembar.Claude.ClaudeConfigDir? dir, bool running, TimeSpan ago) =>
+            new(id, cwd, title, dir, running, running ? 4100 : null, running ? 1_765_000_000_000 : null, DateTime.UtcNow - ago, null);
+
+        public static readonly IReadOnlyList<Remembar.Claude.ClaudeSessionInfo> Sessions =
+        [
+            S("aaaaaaaa-1111-4111-8111-111111111111", @"C:\work\remembar", "Strip snap preview", Work, true, TimeSpan.FromMinutes(2)),
+            S("bbbbbbbb-2222-4222-8222-222222222222", @"C:\work\perch", "Perch sidebar counts", Personal, true, TimeSpan.FromMinutes(20)),
+            S("cccccccc-3333-4333-8333-333333333333", @"C:\work\hypertree", null, Primary, false, TimeSpan.FromHours(3)),
+            S("dddddddd-4444-4444-8444-444444444444", @"C:\work\perch", "Release notes for 0.7", Personal, false, TimeSpan.FromDays(1)),
+            S("eeeeeeee-5555-4555-8555-555555555555", @"C:\work\slides", "Quarterly review deck", null, false, TimeSpan.FromDays(5)),
+        ];
+
+        public bool SeveralAccounts => true;
+        public Remembar.Claude.ClaudeConfigSet Accounts() => Remembar.Claude.ClaudeConfigSet.Build(null, @"C:\Users\you",
+            [Work.Root, Personal.Root], p => p, [new Remembar.Claude.ConfigDirLabel { Path = Work.Root, Label = "Work" }]);
+        public Task<IReadOnlyList<(string Folder, Remembar.Claude.ClaudeConfigDir? Account)>> RecentFoldersAsync(string taskId) =>
+            Task.FromResult(Remembar.Claude.SessionText.RecentFolders(Sessions, (Store?.Get(taskId)?.Sessions ?? []).Select(s => s.Cwd)));
+        public LaunchResult Resume(LinkedSession session) => new(Remembar.Platform.LaunchOutcome.Started, "");
+        public bool PerchInstalled => true;
+        public Task<string?> OpenInPerchAsync(LinkedSession session, Remembar.Claude.PerchTarget target) =>
+            Task.FromResult<string?>(Remembar.Claude.PerchProtocol.Note(new(true, "", Remembar.Claude.PerchAction.Focused)));
+        public LaunchResult Start(string taskId, string folder, Remembar.Claude.ClaudeConfigDir? account, string? prompt) =>
+            new(Remembar.Platform.LaunchOutcome.Started, "");
+        public Task<IReadOnlyList<Remembar.Claude.ClaudeSessionInfo>> ListAsync() => Task.FromResult(Sessions);
+        public Remembar.Claude.SessionLookup Find(SessionLink link) => new(Sessions.FirstOrDefault(s => s.SessionId == link.SessionId));
+
+        public Task<IReadOnlyList<LinkedSession>> ResolveAsync(string taskId) => Task.FromResult<IReadOnlyList<LinkedSession>>(
+            (Store?.Get(taskId)?.Sessions ?? []).Select(l => new LinkedSession(l, Find(l).Session)).ToList());
+
+        public TodoStore? Store { get; set; }
     }
 
     /// <summary>An updater that does nothing but hold the state it's posed in.</summary>

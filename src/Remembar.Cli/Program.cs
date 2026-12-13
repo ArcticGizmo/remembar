@@ -59,6 +59,7 @@ internal static class Program
         {
             "add" or "done" or "snooze" or "open" or "watch" => ["--json"],
             "list" or "ls" => ["--json", "--all", "-a"],
+            "link" or "unlink" => ["--json", "--session"],
             _ => null,
         };
         if (known is null) return Unknown(o, args.Command);
@@ -76,6 +77,8 @@ internal static class Program
             "done" => commands.Done(args),
             "snooze" => commands.Snooze(args),
             "open" => commands.Open(args),
+            "link" => commands.Link(args),
+            "unlink" => commands.Unlink(args),
             "watch" => Watch(commands, args),
             _ => Unknown(o, args.Command),
         };
