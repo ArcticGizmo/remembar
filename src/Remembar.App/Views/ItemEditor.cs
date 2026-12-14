@@ -7,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Remembar.App.Services;
+using Remembar.Markdown;
 using Remembar.Parsing;
 using Remembar.Settings;
 using Remembar.Reminders;
@@ -17,12 +18,13 @@ namespace Remembar.App.Views;
 /// <summary>
 /// One task, full view: a back link to its tab and, across from it, its status, "Flag" and a ⋯ menu (Delete). Then the
 /// title, the due date (one <see cref="DueField"/>) with a reminder chip beside it counting down to the next alert
-/// (click it for every reminder, in a modal), the task's flags, and notes. Opened from the list, the board, a reminder,
-/// or "New task" (a <b>draft</b>: nothing is saved until Create).
+/// (click it for every reminder, in a modal), the task's flags, and notes (markdown, edited as it reads: see
+/// <see cref="MarkdownEditor"/>). Opened from the list, the board, a reminder, or "New task" (a <b>draft</b>: nothing is
+/// saved until Create).
 /// </summary>
 /// <remarks>
-/// An existing task saves as it's edited: pickers at once, text when you leave the box or press Enter, so typing
-/// never fights a list repaint. The editor is built once per task and isn't rebuilt on store changes, so the box
+/// An existing task saves as it's edited: pickers at once, the title on ✓ or Enter, and the notes as you type (a moment
+/// after you stop, at once for a ticked box, and whenever you leave them), so typing never fights a list repaint. The editor is built once per task and isn't rebuilt on store changes, so the box
 /// you're typing in keeps its focus and caret while a toast's Done or another window changes the list; the parts that
 /// can change under it (the chip, the flags) repaint on <see cref="Refresh"/>.
 /// </remarks>
@@ -37,13 +39,13 @@ internal sealed class ItemEditor : Border
     private readonly ModalHost _modal;
     // As wide as the status it shows (it opens wider, to fit them all).
     private readonly ComboBox _status = new() { VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBox _notes;
+    private readonly MarkdownEditor _notes;
+    private readonly DispatcherTimer _notesTimer;
+    private bool _notesDirty;
     private readonly StackPanel _titleActions;
-    private readonly StackPanel _notesActions;
     private readonly StackPanel _activity = new() { Spacing = 2 };
     private bool _showAllActivity;
     private string _committedTitle;
-    private string _committedNotes;
     private readonly Button _chip;
     private readonly PathIcon _chipIcon = Ui.Icon(Icons.Bell, 14);
     private readonly TextBlock _chipText = new() { FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center };
@@ -73,9 +75,8 @@ internal sealed class ItemEditor : Border
             PlaceholderText = _draft ? "What needs doing?" : "Title",
         };
         _committedTitle = _item.Title;
-        _committedNotes = _item.Notes;
-        // Title and notes save only when you say so (✓, Enter, or Ctrl+Enter in the notes), not on every keystroke or
-        // focus change, so one edit is one change in the history. Leaving with an edit unsaved asks first.
+        // The title saves only when you say so (✓ or Enter), not on every keystroke or focus change, so one edit is one
+        // change in the history. Leaving with it unsaved asks first.
         _title.KeyDown += (_, e) =>
         {
             if (e.Key != Key.Enter) return;
@@ -85,24 +86,38 @@ internal sealed class ItemEditor : Border
         _titleActions = CommitButtons(CommitTitle, () => _title.Text = _committedTitle);
         _title.TextChanged += (_, _) => _titleActions.IsVisible = !_draft && (_title.Text ?? "") != _committedTitle;
 
-        _notes = new TextBox
+        // Notes are markdown, saved as you type (the Activity folds a run of typing into one "Notes edited").
+        _notes = new MarkdownEditor(shell.Links, "Notes. - [ ] makes a box to tick; paste a link or drop a file to link to it.", scrolls: false);
+        _notes.SetText(_item.Notes);
+        _notesTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
+        _notesTimer.Tick += (_, _) => FlushNotes();
+        _notes.Edited += immediate =>
         {
-            Text = _item.Notes,
-            AcceptsReturn = true,
-            TextWrapping = TextWrapping.Wrap,
+            if (_draft) { _item.Notes = _notes.Text; return; }
+            _notesDirty = true;
+            _notesTimer.Stop();
+            if (immediate) FlushNotes();
+            else _notesTimer.Start();
+        };
+        _notes.EditEnded += FlushNotes;
+        DetachedFromVisualTree += (_, _) => FlushNotes();
+        var notesField = new Border
+        {
+            BorderBrush = Ui.Brush(ThemeTokens.Border),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(4, 6, 4, 0),
             MinHeight = 110,
-            PlaceholderText = _draft ? "Notes" : "Notes (Ctrl+Enter to save)",
+            Child = _notes,
         };
-        _notes.KeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Enter && e.KeyModifiers.HasFlag(KeyModifiers.Control) && !_draft) { e.Handled = true; CommitNotes(); }
-        };
-        _notesActions = CommitButtons(CommitNotes, () => _notes.Text = _committedNotes);
-        _notes.TextChanged += (_, _) =>
-        {
-            if (_draft) _item.Notes = _notes.Text ?? "";
-            else _notesActions.IsVisible = (_notes.Text ?? "") != _committedNotes;
-        };
+        var notesHeader = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        TextBlock notesCaption = Ui.Caption("Notes");
+        notesCaption.VerticalAlignment = VerticalAlignment.Bottom;
+        Button mode = _notes.ModeButton;
+        mode.Margin = new Thickness(0, 4, 0, 0);
+        Grid.SetColumn(mode, 1);
+        notesHeader.Children.Add(notesCaption);
+        notesHeader.Children.Add(mode);
 
         var due = new DueField(_item.DueDate, _item.DueTime, shell.Settings.AllDayReminderTime, (d, t) =>
         {
@@ -141,9 +156,8 @@ internal sealed class ItemEditor : Border
                 dueRow,
                 _snooze,
                 _flags,
-                Ui.Caption("Notes"),
-                _notes,
-                _notesActions,
+                notesHeader,
+                notesField,
                 Footnote(),
                 _activity,
             },
@@ -158,7 +172,7 @@ internal sealed class ItemEditor : Border
         {
             // Under the notes: the sessions doing the work. A draft gets them once it's created.
             _sessions = new SessionsPanel(shell, _item.Id, _modal) { Margin = new Thickness(0, 10, 0, 0) };
-            body.Children.Insert(body.Children.IndexOf(_notesActions) + 1, _sessions);
+            body.Children.Insert(body.Children.IndexOf(notesField) + 1, _sessions);
         }
         PaintStatus();
         Refresh();
@@ -174,6 +188,8 @@ internal sealed class ItemEditor : Border
         PaintFlags();
         PaintActivity();
         _sessions?.Refresh();
+        // Notes changed elsewhere (another window, the CLI) while these aren't being written in: show them as they are.
+        if (!_draft && !_notesDirty && !_notes.IsEditing && MdBlocks.Join(MdBlocks.Lines(_item.Notes)) != _notes.Text) _notes.SetText(_item.Notes);
     }
 
     // ── Title and notes: explicit save ────────────────────────────────────────────────────────────────────
@@ -197,39 +213,44 @@ internal sealed class ItemEditor : Border
         };
     }
 
-    /// <summary>The title or notes hold an edit not yet saved (never for a draft, which saves on Create).</summary>
-    public bool HasPendingEdits => !_draft && ((_title.Text ?? "") != _committedTitle || (_notes.Text ?? "") != _committedNotes);
+    /// <summary>The title holds an edit not yet saved (never for a draft, which saves on Create). Notes save as they're
+    /// typed, so they never count.</summary>
+    public bool HasPendingEdits => !_draft && (_title.Text ?? "") != _committedTitle;
 
     /// <summary>
-    /// Before the window goes elsewhere: with no unsaved edit, <paramref name="proceed"/> at once; otherwise ask
-    /// (Save, Discard, or keep editing, which doesn't proceed).
+    /// Before the window goes elsewhere: saves the notes, then with no unsaved title, <paramref name="proceed"/> at once;
+    /// otherwise ask (Save, Discard, or keep editing, which doesn't proceed).
     /// </summary>
     public void ConfirmLeave(Action proceed)
     {
+        FlushNotes();
         if (!HasPendingEdits) { proceed(); return; }
-        string what = (_title.Text ?? "") != _committedTitle && (_notes.Text ?? "") != _committedNotes ? "title and notes"
-            : (_title.Text ?? "") != _committedTitle ? "title" : "notes";
-        _modal.Open("Unsaved changes", Ui.Muted($"You've changed the {what} but haven't saved. Save before leaving?", 13),
+        _modal.Open("Unsaved changes", Ui.Muted("You've changed the title but haven't saved. Save before leaving?", 13),
         [
-            Ui.TextButton("Discard", () => { RevertPending(); _modal.Close(); proceed(); }, danger: true),
+            Ui.TextButton("Discard", () => { _title.Text = _committedTitle; _modal.Close(); proceed(); }, danger: true),
             Ui.TextButton("Keep editing", () => _modal.Close()),
-            Ui.TextButton("Save", () => { CommitTitle(); CommitNotes(); _modal.Close(); proceed(); }, accent: true),
+            Ui.TextButton("Save", () => { CommitTitle(); _modal.Close(); proceed(); }, accent: true),
         ]);
     }
 
-    private void RevertPending()
+    /// <summary>Saves notes typed but not yet saved (they save a moment after typing stops; this is for leaving).</summary>
+    public void FlushNotes()
     {
-        _title.Text = _committedTitle;
-        _notes.Text = _committedNotes;
+        _notesTimer.Stop();
+        if (_draft || !_notesDirty) return;
+        _notesDirty = false;
+        string text = _notes.Text;
+        if (text != _item.Notes && _shell.Store.Get(_item.Id) is not null) Save(t => t.Notes = text);
+        PaintActivity();
     }
 
-    /// <summary>Esc: closes a modal, else undoes an unsaved edit in the box you're in, else leaves (asking first if an
-    /// edit elsewhere is unsaved).</summary>
+    /// <summary>Esc: closes a modal, else stops editing a line of the notes, else undoes an unsaved title, else leaves
+    /// (asking first if the title is unsaved).</summary>
     public void HandleEscape()
     {
         if (_modal.Close()) return;
+        if (_notes.HandleEscape()) return;
         if (_title.IsFocused && (_title.Text ?? "") != _committedTitle) { _title.Text = _committedTitle; return; }
-        if (_notes.IsFocused && (_notes.Text ?? "") != _committedNotes) { _notes.Text = _committedNotes; return; }
         Leave();
     }
 
@@ -350,6 +371,22 @@ internal sealed class ItemEditor : Border
 
     /// <summary>Headless render only: an unsaved title edit, as typed.</summary>
     internal void PosePendingTitle(string text) => _title.Text = text;
+
+    /// <summary>Headless render only: edits a line of the notes, the cursor at <paramref name="col"/>.</summary>
+    internal void PoseNotesEdit(int line, int col) => _notes.PoseEdit(line, col);
+
+    /// <summary>Headless render only: where the checkbox on a line of the notes is, to click it.</summary>
+    internal Point? PoseTickPoint(int line, Visual relativeTo) => _notes.PoseTickPoint(line, relativeTo);
+
+    internal Point? PoseLinePoint(int line, int offset, Visual relativeTo) => _notes.PoseLinePoint(line, offset, relativeTo);
+    internal string PoseAnySelection() => _notes.PoseAnySelection();
+    internal void PoseNotesEscape() => _notes.HandleEscape();
+
+    /// <summary>Headless render only: selects all the notes; what a copy would put on the clipboard.</summary>
+    internal string PoseSelectAllNotes() => _notes.PoseSelectAll();
+
+    /// <summary>Headless render only: shows the notes as markdown.</summary>
+    internal void PoseNotesSource() => _notes.PoseSource();
 
     /// <summary>Headless render only: opens the reminders dialog.</summary>
     internal void PoseReminders() => OpenReminders();
@@ -716,15 +753,6 @@ internal sealed class ItemEditor : Border
     }
 
     // ── Saving ────────────────────────────────────────────────────────────────────────────────────────────
-
-    private void CommitNotes()
-    {
-        string text = _notes.Text ?? "";
-        if (text != _item.Notes) Save(t => t.Notes = text);
-        _committedNotes = text;
-        _notesActions.IsVisible = false;
-        if (!_draft) PaintActivity();
-    }
 
     private void CommitTitle()
     {

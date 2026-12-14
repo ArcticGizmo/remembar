@@ -205,6 +205,13 @@ tests/Remembar.Tests           xUnit over Core and the CLI
   running one or open it in a perch window. Settings → Claude names the accounts (or imports perch's).
 - **Calendar and Notes:** built (2026-12-13), between M5 and M6. A Calendar tab (a month of tasks on their due
   dates) and a Notes tab (free-text notes, apart from the tasks), with a note button at the strip's start.
+- **Markdown notes:** built (2026-12-14), between M5 and M6. Task notes and the Notes tab are markdown, edited as rich
+  text (`MarkdownEditor` over `RichLine`, Tiptap-style): no markers show while editing, `### `/`- `/`1. `/`[] ` reshape
+  a line as typed, Enter/Tab/Shift+Tab drive lists, and checkboxes tick with a click (the Activity says which; the list and board show the count), links to web pages, files and folders
+  open (`ILinkOpener`; programs are shown in their folder, never run), pasted or dropped files become links, and a
+  button shows the raw markdown. Task notes now save as you type, a run of typing folding into one Activity entry.
+  Built in-house rather than on a web editor or a markdown package (2026-12-14): a WebView would escape the headless
+  renders and sit over the in-window dialogs, and the Avalonia options were paid or not ready.
 - **M6 Perch integration:** started (2026-12-13). Perch's first slice is its plan, `perch/docs/remembar-integration-plan.md`:
   a one-line strip in perch's overlay (the logo, then this strip's controls), fed by perch's own `watch` connection
   to the control pipe (not the CLI), with two new pipe commands for its buttons, `quick-add` and `note`. A dev perch

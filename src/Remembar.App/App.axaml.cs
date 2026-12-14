@@ -160,6 +160,9 @@ public sealed class App : Application, IAppShell
     string IAppShell.DataFolder => StateDirectory.Path;
     IUpdater IAppShell.Updates => _updates!;
     IClaudeSessions IAppShell.Sessions => _sessions!;
+    private readonly ILinkOpener _links = PlatformServices.CreateLinkOpener();
+    ILinkOpener IAppShell.Links => _links;
+    void IAppShell.Exit() => (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
 
     Remembar.Claude.ClaudeConfigSet IAppShell.ClaudeConfigs() => Remembar.Claude.ClaudeConfigSet.Build(
         Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR"),
@@ -307,7 +310,7 @@ public sealed class App : Application, IAppShell
             else _updates.Check(notify: true);
         });
         var exit = new NativeMenuItem("Exit");
-        exit.Click += (_, _) => (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
+        exit.Click += (_, _) => ((IAppShell)this).Exit();
 
         _tray = new TrayIcon
         {

@@ -8,13 +8,15 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
 ## Layout
 
 - `src/Remembar.Core/`: plain `net10.0`, no Win32, no Avalonia. `Todos/` (model, `TodoStore`, buckets, `CalendarMonth`:
-  the month grid's sums), `Notes/` (`NoteStore`: free-text notes in `notes.json`, apart from the tasks),
+  the month grid's sums), `Notes/` (`NoteStore`: free-text notes in `notes.json`, apart from the tasks), `Markdown/`
+  (the markdown of notes: `MdBlocks` lines into blocks, `MdInline` a line's runs, `MdEdit` the editor's rules,
+  `MdChecklist` the `- [ ]` boxes, `LinkTargets` what a link points at),
   `Parsing/` (`DueParser`, `DueFormat`), `Reminders/` (planner, digest, snooze), `Settings/`, `Store/`
   (`StateDirectory`), `Updates/` (`BuildIdentity`, `NativeBuild`, `UpdateFeed`: the updater's pure parts), `Claude/`
   (`ClaudeConfigSet`, `ClaudeSessionReader`: Claude Code sessions on disk, for linking them to tasks), `Platform/` (the interfaces the app resolves, and `PathEntries`), `Ipc/` (the control pipe:
   `ControlProtocol`, `ControlServer`/`ControlClient`, `ControlHandler`, `TaskSnapshot`, `TaskTarget`), `Diagnostics`.
 - `src/Remembar.Platform.Windows/`: Win32 implementations of the Core interfaces (hotkey, run-at-login,
-  foreground activation, cursor, the PATH entry).
+  foreground activation, cursor, the PATH entry, opening a note's links).
 - `src/Remembar.Cli/`: **`remembar.com`**, the NativeAOT command line (`add`/`list`/`done`/`snooze`/`open`/`watch`/`link`/`unlink`).
   It only talks to the tray over the control pipe; publishing renames `remembar-cli.exe` to `remembar.com`, beside
   `remembar.exe`. A shell resolves a bare `remembar` to the `.com`, so it forwards bare `remembar` and `render` to the exe.
@@ -26,7 +28,8 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
   tabs; browser-style history via Core `Navigation/History`, pages changing through `SlideFade`) with
   `TasksView` (the list), `KanbanView` (the board, hand-rolled drag), `CalendarView` (the month grid), `NotesView`
   (notes, saved as you type) and `SettingsPage`; a task opens full view
-  in `ItemEditor` (using `DueField`, `ReminderListEditor` and `SessionsPanel`) over whichever tab it came from; and
+  in `ItemEditor` (using `DueField`, `ReminderListEditor`, `MarkdownEditor` and `SessionsPanel`) over whichever tab it
+  came from; `MarkdownEditor` (rows of `RichLine`, a line edited as rich text) is the notes' editor in both places; and
   `Ui`: token brushes, vector `Icons`, bucket icon/label/colour, shared control shapes), `Notifications/WindowsToastNotifier`, `Rendering/HeadlessRenderer`.
 - `tests/Remembar.Tests/`: xUnit over Core and the CLI (`ControlPipeTests` runs the CLI against a real
   `ControlServer` on a pipe of its own, so the tray's side is proven without starting the tray).
@@ -89,9 +92,23 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
   "Your day starts at").
 - **Every edit is audited by the store** (`TodoItem.History`, `TaskHistory.Diff` of before/after inside
   `TodoStore.Update`), whoever made it. Values are stored raw and worded by `TaskHistory.Describe`. Don't log from
-  the UI; go through the store. Title and notes commit explicitly in the editor (✓/Enter), so one edit is one entry;
-  `MainWindow.Guard` asks before leaving a task with an unsaved edit.
+  the UI; go through the store. The title commits explicitly in the editor (✓/Enter), so one edit is one entry;
+  `MainWindow.Guard` asks before leaving a task with an unsaved title. Notes save as you type (debounced, at once for a
+  ticked box, and on leaving); `TaskHistory.Append` folds a run of notes edits into one entry, and a change that only
+  ticks boxes is recorded as "Ticked “…”".
 
+- **Notes are markdown, edited as rich text.** `MarkdownEditor` is a row per line: the block marker (`- [ ] `, `## `)
+  is structure drawn in a gutter or as the row's look, never text you edit, and the words are a `RichLine` (custom-drawn
+  `TextLayout`, caret and selection) that edits them formatted, mapping every keystroke into the line's markdown through
+  Core `MdLine` (typed text goes in raw, so `**x**` turns bold as it closes; deletes across styles rewrite the line via
+  `MdWriter`, which checks what it writes reads back the same). A marker needs a space after it, so typing `- ` or
+  `### ` reshapes the row (`MdEdit.InputRule` adds `[ ] ` → task). Lines you don't touch are never rewritten. Rules are
+  pure Core (`Remembar.Markdown`, tested in `MarkdownTests`): add a test row for any new syntax or key rule. A line is a
+  line (no soft wraps joining them); fenced code and pipe tables are the only multi-line blocks and are edited as plain
+  text while focused. A selection within a line is the `RichLine`'s; one across lines is the editor's (`Pos` anchor and
+  focus, drawn through `RichLine.Highlight`), and copying either gives the markdown underneath (`CrossMarkdown`: a line
+  taken from its start keeps its marker). `RichLine` has no IME composition client yet (CJK input). Links open through `ILinkOpener`, off the
+  UI thread (a dead share can stall); a program or script is revealed in Explorer, never run.
 - **Notes are not tasks.** `TodoItem.Notes` is a task's own notes; the Notes tab is `Remembar.Notes` (`Note`,
   `NoteStore`), kept in `notes.json` with no dates, reminders or history. A note saves as you type (debounced, and on
   leaving it); a new one is a draft until something's typed, and one left blank is deleted.

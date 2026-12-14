@@ -96,4 +96,31 @@ public sealed class TaskHistoryTests : IDisposable
         TodoItem t = TodoStore.LoadFrom(path).Get("a")!;
         Assert.Empty(t.History);
     }
+    [Fact]
+    public void Ticking_a_box_in_the_notes_says_which()
+    {
+        TodoItem t = _store.Add("Plan the launch");
+        _store.Update(t.Id, x => x.Notes = "- [ ] book **venue**\n- [ ] invites");
+        _store.Update(t.Id, x => x.Notes = "- [x] book **venue**\n- [ ] invites");
+        _store.Update(t.Id, x => x.Notes = "- [ ] book **venue**\n- [ ] invites");
+        Assert.Equal(["Created", "Notes edited", "Ticked “book venue”", "Unticked “book venue”"], Read(t));
+    }
+
+    [Fact]
+    public void Notes_saved_as_they_are_typed_make_one_entry_a_run()
+    {
+        var item = new TodoItem();
+        DateTime t0 = Now;
+        TaskHistory.Append(item, [new TaskEvent { AtUtc = t0, Kind = TaskHistory.Notes }]);
+        TaskHistory.Append(item, [new TaskEvent { AtUtc = t0.AddMinutes(4), Kind = TaskHistory.Notes }]);
+        TaskHistory.Append(item, [new TaskEvent { AtUtc = t0.AddMinutes(9), Kind = TaskHistory.Notes }]);
+        Assert.Single(item.History);
+        Assert.Equal(t0.AddMinutes(9), item.History[0].AtUtc);
+
+        // A pause, or anything else happening in between, starts a new entry.
+        TaskHistory.Append(item, [new TaskEvent { AtUtc = t0.AddMinutes(30), Kind = TaskHistory.Notes }]);
+        TaskHistory.Append(item, [new TaskEvent { AtUtc = t0.AddMinutes(31), Kind = TaskHistory.Title, From = "a", To = "b" }]);
+        TaskHistory.Append(item, [new TaskEvent { AtUtc = t0.AddMinutes(32), Kind = TaskHistory.Notes }]);
+        Assert.Equal([TaskHistory.Notes, TaskHistory.Notes, TaskHistory.Title, TaskHistory.Notes], item.History.Select(e => e.Kind));
+    }
 }
