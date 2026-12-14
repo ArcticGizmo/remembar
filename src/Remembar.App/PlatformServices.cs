@@ -22,6 +22,7 @@ internal static class PlatformServices
     public static IProcessProbe CreateProcessProbe() => new Impl.ProcessProbe();
     public static IClaudeLauncher CreateClaudeLauncher() => new Impl.ClaudeLauncher();
     public static IPerch CreatePerch() => new Impl.PerchBridge();
+    public static ILinkOpener CreateLinkOpener() => new Impl.LinkOpener();
 
     // The notifier lives in the app head rather than the platform project: the toasts package needs the
     // Windows 10 SDK target, which only the head carries.

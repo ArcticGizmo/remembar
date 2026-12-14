@@ -40,6 +40,9 @@ internal interface IAppShell
     /// <summary>Claude Code sessions: to link to tasks, and the state of the linked ones.</summary>
     IClaudeSessions Sessions { get; }
 
+    /// <summary>Opens the links in notes: web pages, files and folders.</summary>
+    ILinkOpener Links { get; }
+
     /// <summary>Persists <see cref="Settings"/> and applies what changed (theme, reminder schedule, labels), then
     /// raises <see cref="SettingsChanged"/>.</summary>
     void SaveSettings();
@@ -68,4 +71,8 @@ internal interface IAppShell
 
     /// <summary>An item was completed or deleted from a window: withdraw any reminder toast still showing for it.</summary>
     void ItemGone(string id);
+
+    /// <summary>Quits Remembar altogether (the tray's and the strip's Exit): no tray, strip or reminders until it's
+    /// started again.</summary>
+    void Exit();
 }

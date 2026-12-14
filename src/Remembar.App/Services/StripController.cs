@@ -318,6 +318,8 @@ internal sealed class StripController : IDisposable
                 new Separator(),
                 Item("Settings…", () => _shell.OpenWindow(MainPage.Settings)),
                 Item("Hide the strip", () => { _shell.Settings.ShowStrip = false; _shell.SaveSettings(); }),
+                new Separator(),
+                Item("Exit Remembar", _shell.Exit),
             },
         };
         menu.Open(anchor);

@@ -98,6 +98,14 @@ internal static class Ui
                 new Setter(Border.BorderBrushProperty, accent),
             },
         };
+        Style Bare(Func<Selector?, Selector> box) => new(x => box(x).Template().OfType<Border>().Name("PART_BorderElement"))
+        {
+            Setters =
+            {
+                new Setter(Border.BackgroundProperty, Brushes.Transparent),
+                new Setter(Border.BorderThicknessProperty, new Thickness(0)),
+            },
+        };
         return
         [
             Presenter(x => x.OfType<Button>().Class(AccentClass)),
@@ -119,6 +127,10 @@ internal static class Ui
             {
                 Setters = { new Setter(ContentPresenter.BackgroundProperty, Brushes.Transparent) },
             },
+            // The markdown editor's line box: no field around it, in any state, so editing a line looks like the line.
+            Bare(x => x.OfType<TextBox>().Class(MarkdownEditor.LineClass)),
+            Bare(x => x.OfType<TextBox>().Class(MarkdownEditor.LineClass).Class(":pointerover")),
+            Bare(x => x.OfType<TextBox>().Class(MarkdownEditor.LineClass).Class(":focus")),
             Field(x => x.OfType<TextBox>().Class(FilteringClass)),
             Field(x => x.OfType<TextBox>().Class(FilteringClass).Class(":pointerover")),
             Field(x => x.OfType<TextBox>().Class(FilteringClass).Class(":focus")),
@@ -246,6 +258,36 @@ internal static class Ui
         return row;
     }
 
+    /// <summary>
+    /// A task's notes on its list row or board card: how far along its checklist is ("2/5", green once every box is
+    /// ticked) when the notes have one, else the notes icon. Null when there are no notes.
+    /// </summary>
+    public static Control? NotesBadge(Remembar.Todos.TodoItem item, double size)
+    {
+        if (string.IsNullOrWhiteSpace(item.Notes)) return null;
+        (int done, int total) = Remembar.Markdown.MdChecklist.Count(item.Notes);
+        if (total == 0)
+        {
+            PathIcon icon = Icon(Icons.Notes, size, ThemeTokens.TextFaint);
+            ToolTip.SetTip(icon, "Has notes");
+            return icon;
+        }
+        string token = done == total ? ThemeTokens.Success : ThemeTokens.TextMuted;
+        var badge = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 3,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                Icon(done == total ? Icons.CheckBoxOn : Icons.CheckBoxOff, size, token),
+                new TextBlock { Text = $"{done}/{total}", FontSize = size - 0.5, Foreground = Brush(token), VerticalAlignment = VerticalAlignment.Center },
+            },
+        };
+        ToolTip.SetTip(badge, $"{done} of {total} ticked");
+        return badge;
+    }
+
     private static Control IconCaption((string Icon, string Label, string Token) look, Thickness margin)
     {
         (string icon, string label, string token) = look;
@@ -323,5 +365,12 @@ internal static class Icons
     public const string Palette = "M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8zm-5.5 9c-.83 0-1.5-.67-1.5-1.5S5.67 9 6.5 9 8 9.67 8 10.5 7.33 12 6.5 12zm3-4C8.67 8 8 7.33 8 6.5S8.67 5 9.5 5s1.5.67 1.5 1.5S10.33 8 9.5 8zm5 0c-.83 0-1.5-.67-1.5-1.5S13.67 5 14.5 5s1.5.67 1.5 1.5S15.33 8 14.5 8zm3 4c-.83 0-1.5-.67-1.5-1.5S16.67 9 17.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z";
     public const string Info = "M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z";
     public const string Terminal = "M20 4H4c-1.11 0-2 .9-2 2v12c0 1.1.89 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 14H4V8h16v10zm-2-1h-6v-2h6v2zM7.5 17l-1.41-1.41L8.67 13l-2.59-2.59L7.5 9l4 4-4 4z";
+    // The markdown editor: a note's boxes to tick, the markdown/formatted switch, and a link's menu.
+    public const string CheckBoxOff = "M19 5v14H5V5h14m0-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z";
+    public const string CheckBoxOn = "M19 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.11 0 2-.9 2-2V5c0-1.1-.89-2-2-2zm-9 14l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z";
+    public const string Code = "M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z";
+    public const string Preview = "M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z";
+    public const string Folder = "M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z";
+    public const string Link = "M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z";
     public const string Undo = "M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z";
 }

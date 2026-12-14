@@ -9,6 +9,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [v0.1.2] - 2026-12-14
+
+- Notes are rich text now, saved quietly as markdown
+- Edit as it reads: `**bold**` turns bold as you close it
+- `### ` for a heading, `- ` for bullets, `1. ` for numbers
+- `[] ` makes a checkbox; click to tick (no typing required)
+- Enter, Tab and Shift+Tab drive lists like you'd expect
+- Headings, quotes, code and tables, all shown formatted
+- Links open with a click: web pages, files, folders, shares
+- Programs are shown in their folder, never run from a note
+- Paste a link over words to link them; drop files to link those
+- Select across lines or Ctrl+A; copying gives the markdown
+- Ctrl+B, Ctrl+I, and undo that spans lines
+- Ctrl+Backspace eats a word, then the bullet, then the line break
+- A `<>` button for the raw markdown, for purists
+- Task notes save as you type; the Activity says which box was ticked
+- Checklist progress on the list and board (2/5, green when done)
+- Exit Remembar from the strip's right-click menu (even slim bars need a break)
+
+---
+
 ## [v0.1.1] - 2026-12-13
 
 - Calendar: your tasks on their due dates, a month at a time

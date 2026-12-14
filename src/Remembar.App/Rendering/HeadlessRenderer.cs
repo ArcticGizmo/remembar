@@ -109,11 +109,134 @@ internal static class HeadlessRenderer
         main.PoseSearch("");
         main.NewNote();
         Capture(main, outDir, "main_notes_new.png");
-        main.Notes.PoseTyping("Things to ask at the 1:1\nWhether the ARM64 build can ship by default\nTime off in January");
+        main.Notes.PoseTyping("# Things to ask at the 1:1\n- [ ] Whether the ARM64 build can ship by default\n- [ ] Time off in January");
         Capture(main, outDir, "main_notes_typed.png");
+        main.Notes.PoseEdit(1, 6); // a line shows its markdown while it's edited
+        Capture(main, outDir, "main_notes_editing.png");
+        main.Notes.HandleEscape();
         main.Notes.PoseDelete();
         Capture(main, outDir, "main_notes_delete.png");
         main.Notes.HandleEscape();
+        // Real keystrokes into a new note: Enter carries the checklist on, Tab nests, Enter on an empty item steps out and
+        // then ends the list, and Ctrl+Z / Ctrl+Y undo and redo the last run of typing.
+        main.NewNote();
+        Dispatcher.UIThread.RunJobs();
+        void Press(Avalonia.Input.Key key, Avalonia.Input.RawInputModifiers mods = Avalonia.Input.RawInputModifiers.None)
+        {
+            main.KeyPress(key, mods, Avalonia.Input.PhysicalKey.None, null);
+            main.KeyRelease(key, mods, Avalonia.Input.PhysicalKey.None, null);
+            Dispatcher.UIThread.RunJobs();
+        }
+        void Type(string text) { main.KeyTextInput(text); Dispatcher.UIThread.RunJobs(); }
+        Type("###");
+        Type(" "); // "### " makes the line a heading, and the hashes go
+        Type("Shopping");
+        Press(Avalonia.Input.Key.Enter);
+        Type("-");
+        Type(" "); // "- " starts a list
+        Type("milk");
+        Press(Avalonia.Input.Key.Enter); // the next point
+        Type("eggs");
+        Press(Avalonia.Input.Key.Enter);
+        Press(Avalonia.Input.Key.Tab); // nested under eggs
+        Type("free range");
+        Press(Avalonia.Input.Key.Enter);
+        Press(Avalonia.Input.Key.Tab, Avalonia.Input.RawInputModifiers.Shift); // and back out
+        Type("bread");
+        Press(Avalonia.Input.Key.Enter);
+        Press(Avalonia.Input.Key.Enter); // an empty point ends the list
+        Type("[");
+        Type("]");
+        Type(" "); // "[] " makes a box to tick
+        foreach (char c in "ring the **butcher**") Type(c.ToString()); // bold as the closing ** goes in
+        Press(Avalonia.Input.Key.Enter);
+        Type("1");
+        Type(".");
+        Type(" ");
+        Type("pay at the till: https://example.com/hours");
+        Capture(main, outDir, "main_notes_keyboard_editing.png");
+        Press(Avalonia.Input.Key.Z, Avalonia.Input.RawInputModifiers.Control);
+        Capture(main, outDir, "main_notes_keyboard_undo.png");
+        Press(Avalonia.Input.Key.Y, Avalonia.Input.RawInputModifiers.Control);
+        Press(Avalonia.Input.Key.Escape);
+        Capture(main, outDir, "main_notes_keyboard.png");
+        // Shift+Up across lines selects them; a copy is their markdown, markers and all.
+        main.Notes.PoseEdit(6, 100);
+        Press(Avalonia.Input.Key.Up, Avalonia.Input.RawInputModifiers.Shift);
+        Press(Avalonia.Input.Key.Up, Avalonia.Input.RawInputModifiers.Shift);
+        Capture(main, outDir, "main_notes_select_lines.png");
+        File.WriteAllText(Path.Combine(outDir, "main_notes_select_lines.md"), main.Notes.PoseSelection());
+        Press(Avalonia.Input.Key.Escape);
+        // Ctrl+Backspace at the start of an item takes its bullet off, then joins it to the line above.
+        main.Notes.PoseEdit(2, 2);
+        Press(Avalonia.Input.Key.Back, Avalonia.Input.RawInputModifiers.Control);
+        Press(Avalonia.Input.Key.Back, Avalonia.Input.RawInputModifiers.Control);
+        Capture(main, outDir, "main_notes_ctrl_backspace.png");
+        Press(Avalonia.Input.Key.Escape);
+        // Markdown notes on a task: as they read, a line being edited, then the markdown itself. Tall, to show them all.
+        double height = main.Height;
+        main.Height = 1250;
+        main.Navigate(MainPage.Tasks, shell.Store.All.First(t => t.Title.StartsWith("Call Bob")).Id);
+        Capture(main, outDir, "main_task_markdown.png");
+        // A real click on a checkbox ticks it, saves at once, and the Activity says which.
+        if (main.Editor!.PoseTickPoint(2, main) is { } tick)
+        {
+            main.MouseDown(tick, Avalonia.Input.MouseButton.Left);
+            main.MouseUp(tick, Avalonia.Input.MouseButton.Left);
+        }
+        Capture(main, outDir, "main_task_markdown_ticked.png");
+        // Drags with the mouse, forwards and backwards, within a line and across lines.
+        void Drag(string name, int fromLine, int fromOffset, int toLine, int toOffset)
+        {
+            main.Editor!.PoseNotesEscape();
+            if (main.Editor!.PoseLinePoint(fromLine, fromOffset, main) is not { } a || main.Editor!.PoseLinePoint(toLine, toOffset, main) is not { } b) return;
+            main.MouseDown(a, Avalonia.Input.MouseButton.Left);
+            for (int step = 1; step <= 6; step++)
+            {
+                main.MouseMove(a + (b - a) * (step / 6.0), Avalonia.Input.RawInputModifiers.LeftMouseButton);
+                Dispatcher.UIThread.RunJobs();
+            }
+            main.MouseUp(b, Avalonia.Input.MouseButton.Left);
+            Capture(main, outDir, name + ".png");
+            File.WriteAllText(Path.Combine(outDir, name + ".md"), main.Editor!.PoseAnySelection());
+        }
+        Drag("drag_line_forward", 4, 4, 4, 12);
+        Drag("drag_line_backward", 4, 12, 4, 4);
+        Drag("drag_lines_forward", 2, 4, 4, 6);
+        Drag("drag_lines_backward", 4, 6, 2, 4);
+        // Backwards from the empty space below the notes, and from a list item's gutter, as a drag often starts.
+        void DragFrom(string name, Point start, int toLine, int toOffset)
+        {
+            main.Editor!.PoseNotesEscape();
+            if (main.Editor!.PoseLinePoint(toLine, toOffset, main) is not { } b) return;
+            main.MouseDown(start, Avalonia.Input.MouseButton.Left);
+            for (int step = 1; step <= 6; step++)
+            {
+                main.MouseMove(start + (b - start) * (step / 6.0), Avalonia.Input.RawInputModifiers.LeftMouseButton);
+                Dispatcher.UIThread.RunJobs();
+            }
+            main.MouseUp(b, Avalonia.Input.MouseButton.Left);
+            Capture(main, outDir, name + ".png");
+            File.WriteAllText(Path.Combine(outDir, name + ".md"), main.Editor!.PoseAnySelection());
+        }
+        if (main.Editor!.PoseLinePoint(21, 400, main) is { } end) DragFrom("drag_from_below", end + new Point(0, 30), 9, 6);
+        if (main.Editor!.PoseLinePoint(4, 0, main) is { } gutter) DragFrom("drag_from_gutter", gutter - new Point(30, 0), 2, 4);
+        main.Editor!.PoseNotesEscape();
+        // Select all, and the copy is the notes' markdown, exactly.
+        string copied = main.Editor!.PoseSelectAllNotes();
+        Capture(main, outDir, "main_task_markdown_select_all.png");
+        File.WriteAllText(Path.Combine(outDir, "main_task_markdown_select_all.md"), copied);
+        File.WriteAllText(Path.Combine(outDir, "main_task_markdown_notes.md"), shell.Store.All.First(t => t.Title.StartsWith("Call Bob")).Notes);
+        main.Editor!.HandleEscape();
+        main.Editor!.PoseNotesEdit(4, 12);
+        Capture(main, outDir, "main_task_markdown_editing.png");
+        main.Editor!.HandleEscape();
+        main.Editor!.PoseNotesEdit(12, 3); // inside the table: it's edited as a whole
+        Capture(main, outDir, "main_task_markdown_table.png");
+        main.Editor!.HandleEscape();
+        main.Editor!.PoseNotesSource();
+        Capture(main, outDir, "main_task_markdown_source.png");
+        main.Height = height;
         main.Navigate(MainPage.Tasks, shell.Store.All.First(t => t.Flags.Count > 1).Id);
         Capture(main, outDir, "main_task_flags.png");
         main.Editor!.PoseFlagDialog(edit: false, reason: "With seng until tomorrow 9am"); // the revisit follows the reason
@@ -261,9 +384,10 @@ internal static class HeadlessRenderer
         store.Update(rego.Id, t => t.ReminderMinutes = [3 * 1440, 1440, 60]);
         store.Add("Stand-up notes", today, new TimeOnly(23, 30));
         TodoItem bob = store.Add("Call Bob about the release", today.AddDays(2), new TimeOnly(15, 0));
-        store.Update(bob.Id, t => t.Notes = "Confirm the date for the 0.2 release and who writes the notes.");
+        store.Update(bob.Id, t => t.Notes = BobNotes);
         TodoItem quote = store.Add("Get the roofing quote signed", today.AddDays(6));
         store.SetStage(quote.Id, TaskStage.Doing);
+        store.Update(quote.Id, t => t.Notes = "- [x] Get three quotes\n- [ ] Check the council permit\n- [ ] Sign and send it back");
         store.AddFlag(quote.Id, FlagKind.WaitingOn, "Dave at Roofline", today);
         store.AddFlag(quote.Id, FlagKind.Blocker, "Need the council permit number first", today.AddDays(2), new TimeOnly(14, 0));
         TodoItem slides = store.Add("Draft the quarterly review slides", today.AddDays(1), new TimeOnly(10, 0));
@@ -293,6 +417,33 @@ internal static class HeadlessRenderer
         return store;
     }
 
+    // A task's notes using most of what the editor shows: headings, a nested checklist, links to a page, a file and a share,
+    // a quote, a table, code, a rule and a numbered list.
+    private const string BobNotes = """
+        ## Before the call
+        - [x] Check the **0.2 milestone** on [GitHub](https://github.com/ArcticGizmo/remembar/releases)
+        - [ ] Confirm the date and who writes the notes
+          - [x] Draft the changelog
+          - [ ] Ask Sam about the *ARM64* build
+        - [ ] Send the agenda
+
+        > Bob prefers mornings. Keep it to twenty minutes.
+
+        Plan: C:\work\remembar\docs\plan.md and the sign-off sheet <\\fileserver\shared\Release checklist.xlsx>
+
+        | Build | Status |
+        |---|:-:|
+        | x64 | ~~blocked~~ ready |
+        | ARM64 | `pending` |
+
+        ```powershell
+        .\publish.bat 0.2.0 arm64
+        ```
+        ---
+        1. Tag `v0.2.0`
+        2. Watch the *release* workflow
+        """;
+
     // Three notes written over the last few days, newest first in the list.
     private static Remembar.Notes.NoteStore SampleNotes()
     {
@@ -301,7 +452,7 @@ internal static class HeadlessRenderer
         [
             ("Gift ideas\nA book for Sam (the new Le Guin?), seeds for Mum, something for the office secret santa", TimeSpan.FromDays(6)),
             ("Strip ideas\nA quiet mode for meetings. Maybe a count of notes too, or is that one bar too many?", TimeSpan.FromDays(1)),
-            ("Podcast Dave mentioned: the one about the history of maps", TimeSpan.FromHours(2)),
+            ("Podcast Dave mentioned\nThe one about the **history of maps**: https://example.com/maps-podcast\n- [x] Find the first episode\n- [ ] Ask Dave which app he uses", TimeSpan.FromHours(2)),
         ];
         foreach ((string text, TimeSpan ago) in samples)
         {
@@ -326,6 +477,7 @@ internal static class HeadlessRenderer
         public FakeUpdater FakeUpdates { get; } = new();
         public IUpdater Updates => FakeUpdates;
         public IClaudeSessions Sessions { get; } = new FakeSessions();
+        public ILinkOpener Links { get; } = new NoLinks();
 
         // Two accounts besides the primary, one named, and perch installed with one more to import. Made-up paths: the
         // render never looks at the real ~/.claude.
@@ -346,6 +498,7 @@ internal static class HeadlessRenderer
         public void OpenWindow(MainPage page, string? itemId = null) { }
         public void OpenNewNote() { }
         public void ItemGone(string id) { }
+        public void Exit() { }
     }
 
     /// <summary>Made-up Claude sessions across three accounts, relative to now.</summary>
@@ -412,6 +565,13 @@ internal static class HeadlessRenderer
                 (pending, progress, status, checkedAt, canSwitch, feedWarning, identity);
             Changed?.Invoke();
         }
+    }
+
+    /// <summary>Opens nothing: a render never starts a browser or Explorer.</summary>
+    private sealed class NoLinks : ILinkOpener
+    {
+        public OpenOutcome Open(string target) => OpenOutcome.Opened;
+        public OpenOutcome Reveal(string target) => OpenOutcome.Revealed;
     }
 
     private sealed class NoStartup : IStartupManager

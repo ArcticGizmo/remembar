@@ -13,7 +13,8 @@ namespace Remembar.App.Views;
 
 /// <summary>
 /// The Notes tab: things that came to mind, apart from the tasks. The notes run down the left, the most recently written
-/// first, each as its first line and a glimpse of the rest; the one picked is open on the right to write in. A note saves
+/// first, each as its first line and a glimpse of the rest; the one picked is open on the right to write in, as markdown
+/// shown as it reads (<see cref="MarkdownEditor"/>: boxes to tick, links to pages and files). A note saves
 /// as you type (a moment after you stop, and whenever you leave it), so there's nothing to commit. A new note (the title
 /// bar's "New note", Ctrl+N, or the strip's note button) is a draft until something is typed in it, and a note left blank
 /// goes away on its own. Deleting one with words in it asks first. The title bar's search filters the list.
@@ -29,7 +30,7 @@ internal sealed class NotesView : Panel
     private readonly Panel _right = new();
     private readonly Control _editorPane;
     private readonly Control _emptyPane;
-    private readonly TextBox _editor;
+    private readonly MarkdownEditor _editor;
     private readonly TextBlock _stamp;
     private readonly DispatcherTimer _saveTimer;
     private string? _selectedId;
@@ -65,23 +66,25 @@ internal sealed class NotesView : Panel
         // ── The open note ──
         _stamp = new TextBlock { FontSize = 12, Foreground = Ui.Brush(ThemeTokens.TextFaint), VerticalAlignment = VerticalAlignment.Center };
         Button delete = Ui.IconButton(Icons.Delete, "Delete note", AskDelete, 16);
-        var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 0, 0, 6), Children = { _stamp, delete } };
-        Grid.SetColumn(delete, 1);
-        _editor = new TextBox
+        _editor = new MarkdownEditor(shell.Links, "Write whatever comes to mind. The first line is its title.", scrolls: true);
+        _editor.Edited += _ => OnTyped();
+        _editor.EditEnded += Flush;
+        Button mode = _editor.ModeButton;
+        var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), Margin = new Thickness(0, 0, 0, 6), Children = { _stamp, mode, delete } };
+        Grid.SetColumn(mode, 1);
+        Grid.SetColumn(delete, 2);
+        var field = new Border
         {
-            AcceptsReturn = true,
-            TextWrapping = TextWrapping.Wrap,
-            FontSize = 14,
-            Padding = new Thickness(14, 12),
-            VerticalContentAlignment = VerticalAlignment.Top,
-            PlaceholderText = "Write whatever comes to mind. The first line is its title.",
+            BorderBrush = Ui.Brush(ThemeTokens.Border),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(8, 10, 8, 0),
+            Child = _editor,
         };
-        _editor.TextChanged += (_, _) => OnTyped();
-        _editor.LostFocus += (_, _) => Flush();
         var editorPane = new DockPanel { Margin = new Thickness(20, 12, 20, 16) };
         DockPanel.SetDock(bar, Dock.Top);
         editorPane.Children.Add(bar);
-        editorPane.Children.Add(_editor);
+        editorPane.Children.Add(field);
         _editorPane = editorPane;
 
         Button start = Ui.TextButton("New note", NewNote, accent: true);
@@ -164,15 +167,22 @@ internal sealed class NotesView : Panel
         }
     }
 
-    /// <summary>Esc: closes the delete prompt if it's up. True when it was.</summary>
-    public bool HandleEscape() => _modal.Close();
+    /// <summary>Esc: closes the delete prompt if it's up, else stops editing a line. True when either did.</summary>
+    public bool HandleEscape() => _modal.Close() || _editor.HandleEscape();
 
     /// <summary>Headless render only: types into the open note and saves it, as a pause in typing would.</summary>
     internal void PoseTyping(string text)
     {
-        _editor.Text = text;
+        _editor.SetText(text);
+        _dirty = true;
         Flush();
     }
+
+    /// <summary>Headless render only: what a copy of the selection would put on the clipboard.</summary>
+    internal string PoseSelection() => _editor.PoseSelection();
+
+    /// <summary>Headless render only: edits a line of the open note.</summary>
+    internal void PoseEdit(int line, int col) => _editor.PoseEdit(line, col);
 
     /// <summary>Headless render only: opens the delete prompt.</summary>
     internal void PoseDelete() => AskDelete();
@@ -181,7 +191,7 @@ internal sealed class NotesView : Panel
 
     private void Select(string id)
     {
-        if (id == _selectedId && !_draft) { _editor.Focus(); return; }
+        if (id == _selectedId && !_draft) { if (!_editor.IsEditing) _editor.FocusEnd(); return; }
         LeaveCurrent();
         _draft = false;
         _selectedId = _shell.Notes.Get(id) is null ? null : id;
@@ -208,17 +218,13 @@ internal sealed class NotesView : Panel
         _emptyPane.IsVisible = !open;
         SetEditorText(note?.Text ?? "");
         UpdateStamp(note);
-        if (open && focus) Dispatcher.UIThread.Post(() =>
-        {
-            _editor.Focus();
-            _editor.CaretIndex = _editor.Text?.Length ?? 0;
-        }, DispatcherPriority.Loaded);
+        if (open && focus) Dispatcher.UIThread.Post(_editor.FocusEnd, DispatcherPriority.Loaded);
     }
 
     private void SetEditorText(string text)
     {
         _loading = true;
-        _editor.Text = text;
+        _editor.SetText(text);
         _loading = false;
         _dirty = false;
         _saveTimer.Stop();
@@ -242,7 +248,7 @@ internal sealed class NotesView : Panel
         _saveTimer.Stop();
         if (!_dirty) return;
         _dirty = false;
-        string text = _editor.Text ?? "";
+        string text = _editor.Text;
         if (_draft)
         {
             if (string.IsNullOrWhiteSpace(text)) return; // still nothing to keep
@@ -267,7 +273,8 @@ internal sealed class NotesView : Panel
         else if (note is not null)
         {
             // Changed in another window while this one isn't mid-edit: show what it says now.
-            if (!_dirty && !_editor.IsFocused && note.Text != (_editor.Text ?? "")) SetEditorText(note.Text);
+            if (!_dirty && !_editor.IsEditing && Remembar.Markdown.MdBlocks.Join(Remembar.Markdown.MdBlocks.Lines(note.Text)) != _editor.Text)
+                SetEditorText(note.Text);
             UpdateStamp(note);
         }
         RebuildList();

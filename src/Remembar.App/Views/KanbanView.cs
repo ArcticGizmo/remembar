@@ -192,7 +192,7 @@ internal sealed class KanbanView : Grid
                 },
             });
         }
-        if (!string.IsNullOrWhiteSpace(item.Notes)) meta.Children.Add(Ui.Icon(Icons.Notes, 12, ThemeTokens.TextFaint));
+        if (Ui.NotesBadge(item, 12) is { } notes) meta.Children.Add(notes);
         if (item.ReminderMinutes is not null && !done) meta.Children.Add(Ui.Icon(Icons.Bell, 12, ThemeTokens.TextFaint));
 
         var body = new StackPanel { Children = { title } };

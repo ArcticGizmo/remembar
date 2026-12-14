@@ -192,3 +192,30 @@ public interface IDisplays : IDisposable
     /// <summary>Starts listening. Call once.</summary>
     void Start();
 }
+
+/// <summary>How opening a link from a note went.</summary>
+public enum OpenOutcome
+{
+    /// <summary>The page, file or folder opened.</summary>
+    Opened,
+    /// <summary>It's a program or script, so its folder opened with it selected instead of running it.</summary>
+    Revealed,
+    /// <summary>The file or folder isn't there.</summary>
+    Missing,
+    /// <summary>Not something that can be opened (see <see cref="Markdown.LinkTargets.Resolve"/>).</summary>
+    NotALink,
+    /// <summary>The OS wouldn't open it.</summary>
+    Failed,
+}
+
+/// <summary>
+/// Opens a link from a note: a web page in the browser, a file in its app, a folder in Explorer. A program or script is
+/// shown in its folder, never run (<see cref="Markdown.LinkTargets.ShouldReveal"/>).
+/// </summary>
+public interface ILinkOpener
+{
+    OpenOutcome Open(string target);
+
+    /// <summary>Opens the folder a path is in, with it selected.</summary>
+    OpenOutcome Reveal(string target);
+}

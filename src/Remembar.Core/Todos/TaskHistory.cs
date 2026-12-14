@@ -45,6 +45,11 @@ public static class TaskHistory
     public const string FlagRevisit = "flag-revisit";
     public const string SessionLinked = "session-linked";
     public const string SessionUnlinked = "session-unlinked";
+    public const string Ticked = "ticked";
+    public const string Unticked = "unticked";
+
+    /// <summary>Notes edited again within this long of the last edit fold into that entry (they save as you type).</summary>
+    public static readonly TimeSpan NotesRun = TimeSpan.FromMinutes(10);
 
     /// <summary>The most entries a task keeps; the oldest go first.</summary>
     public const int Limit = 200;
@@ -58,7 +63,13 @@ public static class TaskHistory
             events.Add(new TaskEvent { AtUtc = nowUtc, Kind = kind, From = from, To = to, Subject = subject });
 
         if (before.Title != after.Title) Add(Title, before.Title, after.Title);
-        if (before.Notes != after.Notes) Add(Notes, null, null);
+        if (before.Notes != after.Notes)
+        {
+            // Ticking a box in the notes' checklist says which; any other change is "Notes edited".
+            if (Remembar.Markdown.MdChecklist.Toggles(before.Notes, after.Notes) is { } ticks)
+                foreach ((string text, bool ticked) in ticks) Add(ticked ? Ticked : Unticked, null, null, text);
+            else Add(Notes, null, null);
+        }
         if (DueValue(before.DueDate, before.DueTime) is var d0 && DueValue(after.DueDate, after.DueTime) is var d1 && d0 != d1) Add(Due, d0, d1);
         if (before.Stage != after.Stage) Add(Stage, StageWord(before.Stage), StageWord(after.Stage));
         if (MinutesValue(before.ReminderMinutes) is var r0 && MinutesValue(after.ReminderMinutes) is var r1 && r0 != r1) Add(Reminders, r0, r1);
@@ -89,10 +100,17 @@ public static class TaskHistory
         return events;
     }
 
-    /// <summary>Appends <paramref name="events"/>, keeping at most <see cref="Limit"/>.</summary>
+    /// <summary>Appends <paramref name="events"/>, keeping at most <see cref="Limit"/>. Notes saved as they're typed make
+    /// one entry for a run of editing: an edit within <see cref="NotesRun"/> of the last entry, itself a notes edit, moves
+    /// that entry's time on instead of adding another.</summary>
     public static void Append(TodoItem item, IEnumerable<TaskEvent> events)
     {
-        item.History.AddRange(events);
+        foreach (TaskEvent e in events)
+        {
+            if (e.Kind == Notes && item.History.Count > 0 && item.History[^1] is { Kind: Notes } last && e.AtUtc - last.AtUtc < NotesRun)
+                last.AtUtc = e.AtUtc;
+            else item.History.Add(e);
+        }
         if (item.History.Count > Limit) item.History.RemoveRange(0, item.History.Count - Limit);
     }
 
@@ -125,6 +143,8 @@ public static class TaskHistory
             FlagRevisit => e.To is null ? $"Revisit removed for {e.Subject}" : $"Revisit for {e.Subject} moved to {When(e.To)}",
             SessionLinked => $"Claude session linked: {e.Subject}",
             SessionUnlinked => $"Claude session unlinked: {e.Subject}",
+            Ticked => $"Ticked “{e.Subject}”",
+            Unticked => $"Unticked “{e.Subject}”",
             _ => e.Kind,
         };
     }

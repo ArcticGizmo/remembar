@@ -154,9 +154,10 @@ internal sealed class MainWindow : Window
         // The mouse's own back and forward buttons, wherever the pointer is.
         AddHandler(PointerPressedEvent, OnPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         _shell.Store.Changed += OnStoreChanged;
-        // Closing the window with an unsaved title or notes edit asks first, like any other way out.
+        // Closing the window saves the notes, and with an unsaved title asks first, like any other way out.
         Closing += (_, e) =>
         {
+            _editor?.FlushNotes();
             if (_closeConfirmed || _editor is not { HasPendingEdits: true } editor) return;
             e.Cancel = true;
             editor.ConfirmLeave(() => { _closeConfirmed = true; Close(); });
@@ -218,7 +219,8 @@ internal sealed class MainWindow : Window
         else NewTask();
     }
 
-    // Every way out of an open task goes through here: an unsaved title or notes edit asks first (Save, Discard, or stay).
+    // Every way out of an open task goes through here: the notes are saved, and an unsaved title asks first (Save,
+    // Discard, or stay).
     private void Guard(Action go)
     {
         if (_editor is { } editor) editor.ConfirmLeave(go);

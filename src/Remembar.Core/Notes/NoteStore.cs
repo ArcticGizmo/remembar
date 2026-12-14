@@ -157,8 +157,19 @@ public static class NoteText
                     .All(word => note.Text.Contains(word, StringComparison.OrdinalIgnoreCase));
     }
 
+    // Each line as it reads: markdown's markers gone ("# Gift ideas" is "Gift ideas", "- [ ] seeds" is "seeds"), fences
+    // and rules dropped, runs of spaces made one.
     private static IEnumerable<string> Lines(string text) =>
-        (text ?? "").Split('\n').Select(l => string.Join(" ", l.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))).Where(l => l.Length > 0);
+        (text ?? "").Split('\n').Select(Shown).Select(l => string.Join(" ", l.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))).Where(l => l.Length > 0);
+
+    private static string Shown(string line)
+    {
+        string t = line.Trim();
+        if (t.StartsWith("```", StringComparison.Ordinal) || t.StartsWith("~~~", StringComparison.Ordinal)) return "";
+        if (t.StartsWith('|')) return string.Join("  ", Remembar.Markdown.MdBlocks.Cells(t).Where(c => !c.All(ch => ch is '-' or ':')).Select(Remembar.Markdown.MdInline.Plain));
+        Remembar.Markdown.MdBlock b = Remembar.Markdown.MdBlocks.ParseLine(line);
+        return b.Kind == Remembar.Markdown.MdKind.Rule ? "" : Remembar.Markdown.MdInline.Plain(b.Content);
+    }
 }
 
 /// <summary>The on-disk shape of <c>notes.json</c>.</summary>
