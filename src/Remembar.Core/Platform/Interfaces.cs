@@ -216,6 +216,10 @@ public interface ILinkOpener
 {
     OpenOutcome Open(string target);
 
+    /// <summary>A web page in a new window of the default browser (a middle-click). Anything else, or a browser it
+    /// doesn't know how to ask, opens as <see cref="Open"/> does.</summary>
+    OpenOutcome OpenInNewWindow(string target);
+
     /// <summary>Opens the folder a path is in, with it selected.</summary>
     OpenOutcome Reveal(string target);
 }

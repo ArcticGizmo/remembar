@@ -388,6 +388,9 @@ internal sealed class ItemEditor : Border
     /// <summary>Headless render only: shows the notes as markdown.</summary>
     internal void PoseNotesSource() => _notes.PoseSource();
 
+    /// <summary>Headless render only: types into the notes' open link popover.</summary>
+    internal void PoseLinkTyped(string? text, string? target) => _notes.PoseLinkTyped(text, target);
+
     /// <summary>Headless render only: opens the reminders dialog.</summary>
     internal void PoseReminders() => OpenReminders();
 

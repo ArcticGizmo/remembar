@@ -13,11 +13,13 @@ namespace Remembar.App.Views;
 
 /// <summary>
 /// The Notes tab: things that came to mind, apart from the tasks. The notes run down the left, the most recently written
-/// first, each as its first line and a glimpse of the rest; the one picked is open on the right to write in, as markdown
-/// shown as it reads (<see cref="MarkdownEditor"/>: boxes to tick, links to pages and files). A note saves
-/// as you type (a moment after you stop, and whenever you leave it), so there's nothing to commit. A new note (the title
-/// bar's "New note", Ctrl+N, or the strip's note button) is a draft until something is typed in it, and a note left blank
-/// goes away on its own. Deleting one with words in it asks first. The title bar's search filters the list.
+/// first, each as its name and a glimpse of what it says; the one picked is open on the right, its name above and its
+/// words below, as markdown shown as it reads (<see cref="MarkdownEditor"/>: boxes to tick, links to pages and files).
+/// The name and the words save as you type (a moment after you stop, and whenever you leave the note), so there's
+/// nothing to commit; a name is never blanked (cleared, it goes back to what it was). A new note (the title bar's "New
+/// note", Ctrl+N, or the strip's note button) is a draft until something is typed in it, with the cursor in its name; one
+/// saved without a name is "Unnamed (n)". A note left with no words and no name of yours goes away on its own. Deleting
+/// one that has either asks first. The title bar's search filters the list, by name and words.
 /// </summary>
 internal sealed class NotesView : Panel
 {
@@ -31,6 +33,7 @@ internal sealed class NotesView : Panel
     private readonly Control _editorPane;
     private readonly Control _emptyPane;
     private readonly MarkdownEditor _editor;
+    private readonly TextBox _name;
     private readonly TextBlock _stamp;
     private readonly DispatcherTimer _saveTimer;
     private string? _selectedId;
@@ -66,9 +69,27 @@ internal sealed class NotesView : Panel
         // ── The open note ──
         _stamp = new TextBlock { FontSize = 12, Foreground = Ui.Brush(ThemeTokens.TextFaint), VerticalAlignment = VerticalAlignment.Center };
         Button delete = Ui.IconButton(Icons.Delete, "Delete note", AskDelete, 16);
-        _editor = new MarkdownEditor(shell.Links, "Write whatever comes to mind. The first line is its title.", scrolls: true);
+        _editor = new MarkdownEditor(shell.Links, "Write whatever comes to mind.", scrolls: true);
         _editor.Edited += _ => OnTyped();
         _editor.EditEnded += Flush;
+        _name = new TextBox
+        {
+            FontSize = 20,
+            FontWeight = FontWeight.SemiBold,
+            TextWrapping = TextWrapping.Wrap,
+            PlaceholderText = "Name this note",
+            Margin = new Thickness(0, 0, 0, 8),
+        };
+        _name.Classes.Add(MarkdownEditor.LineClass);
+        _name.TextChanged += (_, _) => OnTyped();
+        _name.KeyDown += (_, e) =>
+        {
+            // Enter or Down: on to the words.
+            if (e.Key is not (Key.Enter or Key.Down) || e.KeyModifiers != KeyModifiers.None) return;
+            e.Handled = true;
+            _editor.FocusStart();
+        };
+        _name.LostFocus += (_, _) => { Flush(); RestoreBlankName(); };
         Button mode = _editor.ModeButton;
         var bar = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), Margin = new Thickness(0, 0, 0, 6), Children = { _stamp, mode, delete } };
         Grid.SetColumn(mode, 1);
@@ -83,7 +104,9 @@ internal sealed class NotesView : Panel
         };
         var editorPane = new DockPanel { Margin = new Thickness(20, 12, 20, 16) };
         DockPanel.SetDock(bar, Dock.Top);
+        DockPanel.SetDock(_name, Dock.Top);
         editorPane.Children.Add(bar);
+        editorPane.Children.Add(_name);
         editorPane.Children.Add(field);
         _editorPane = editorPane;
 
@@ -167,12 +190,18 @@ internal sealed class NotesView : Panel
         }
     }
 
-    /// <summary>Esc: closes the delete prompt if it's up, else stops editing a line. True when either did.</summary>
-    public bool HandleEscape() => _modal.Close() || _editor.HandleEscape();
-
-    /// <summary>Headless render only: types into the open note and saves it, as a pause in typing would.</summary>
-    internal void PoseTyping(string text)
+    /// <summary>Esc: closes the delete prompt if it's up, else stops editing the name or a line. True when any did.</summary>
+    public bool HandleEscape()
     {
+        if (_modal.Close()) return true;
+        if (_name.IsFocused) { _editor.ParkFocus(); return true; } // its LostFocus saves it
+        return _editor.HandleEscape();
+    }
+
+    /// <summary>Headless render only: names the open note and types into it, and saves, as a pause in typing would.</summary>
+    internal void PoseTyping(string? name, string text)
+    {
+        if (name is not null) _name.Text = name;
         _editor.SetText(text);
         _dirty = true;
         Flush();
@@ -203,7 +232,7 @@ internal sealed class NotesView : Panel
     private void LeaveCurrent()
     {
         Flush();
-        if (!_draft && _selectedId is { } id && _shell.Notes.Get(id) is { } note && string.IsNullOrWhiteSpace(note.Text))
+        if (!_draft && _selectedId is { } id && _shell.Notes.Get(id) is { } note && Blank(note))
         {
             _selectedId = null;
             _shell.Notes.Delete(id);
@@ -217,9 +246,29 @@ internal sealed class NotesView : Panel
         _editorPane.IsVisible = open;
         _emptyPane.IsVisible = !open;
         SetEditorText(note?.Text ?? "");
+        SetName(note?.Name ?? "");
         UpdateStamp(note);
-        if (open && focus) Dispatcher.UIThread.Post(_editor.FocusEnd, DispatcherPriority.Loaded);
+        // A new note starts at its name; one picked from the list, at the end of its words.
+        if (open && focus) Dispatcher.UIThread.Post(() => { if (_draft) _name.Focus(); else _editor.FocusEnd(); }, DispatcherPriority.Loaded);
     }
+
+    private void SetName(string name)
+    {
+        if ((_name.Text ?? "") == name) return;
+        _loading = true;
+        _name.Text = name;
+        _loading = false;
+    }
+
+    // A name cleared and left: it goes back to the one saved (a draft's stays empty, to be named later).
+    private void RestoreBlankName()
+    {
+        if (!string.IsNullOrWhiteSpace(_name.Text)) return;
+        if (!_draft && _selectedId is { } id && _shell.Notes.Get(id) is { } note) SetName(note.Name ?? "");
+    }
+
+    // Nothing worth keeping: no words, and no name but the one the store made up.
+    private static bool Blank(Note note) => string.IsNullOrWhiteSpace(note.Text) && NoteText.IsUnnamed(note.Name);
 
     private void SetEditorText(string text)
     {
@@ -249,16 +298,22 @@ internal sealed class NotesView : Panel
         if (!_dirty) return;
         _dirty = false;
         string text = _editor.Text;
+        string name = (_name.Text ?? "").Trim();
         if (_draft)
         {
-            if (string.IsNullOrWhiteSpace(text)) return; // still nothing to keep
+            if (string.IsNullOrWhiteSpace(text) && name.Length == 0) return; // still nothing to keep
             _draft = false;
-            Note added = _shell.Notes.Add(text);
+            Note added = _shell.Notes.Add(name, text);
             _selectedId = added.Id;
+            if (!_name.IsFocused) SetName(added.Name ?? ""); // saved without one: show the "Unnamed (n)" it got
             UpdateStamp(added);
             RebuildList(); // the draft's row becomes the note's
         }
-        else if (_selectedId is { } id) _shell.Notes.Update(id, text);
+        else if (_selectedId is { } id)
+        {
+            _shell.Notes.Update(id, text);
+            if (name.Length > 0) _shell.Notes.Rename(id, name); // blank is mid-edit; leaving puts the old name back
+        }
     }
 
     private void OnStoreChanged()
@@ -275,6 +330,7 @@ internal sealed class NotesView : Panel
             // Changed in another window while this one isn't mid-edit: show what it says now.
             if (!_dirty && !_editor.IsEditing && Remembar.Markdown.MdBlocks.Join(Remembar.Markdown.MdBlocks.Lines(note.Text)) != _editor.Text)
                 SetEditorText(note.Text);
+            if (!_dirty && !_name.IsFocused) SetName(note.Name ?? "");
             UpdateStamp(note);
         }
         RebuildList();
@@ -292,9 +348,8 @@ internal sealed class NotesView : Panel
             return;
         }
         if (_selectedId is not { } id || _shell.Notes.Get(id) is not { } note) return;
-        if (string.IsNullOrWhiteSpace(note.Text)) { Delete(id); return; }
-        string title = NoteText.Title(note.Text);
-        _modal.Open("Delete this note?", Ui.Muted($"“{title}” will be gone for good."),
+        if (Blank(note)) { Delete(id); return; }
+        _modal.Open("Delete this note?", Ui.Muted($"“{note.Name}” will be gone for good."),
         [
             Ui.TextButton("Cancel", () => _modal.Close()),
             Ui.TextButton("Delete", () => { _modal.Close(); Delete(id); }, danger: true),
@@ -320,11 +375,7 @@ internal sealed class NotesView : Panel
         _list.Children.Clear();
         if (_draft) _list.Children.Add(Row(null, "New note", "", "", selected: true));
         foreach (Note n in notes)
-        {
-            string title = NoteText.Title(n.Text);
-            _list.Children.Add(Row(n.Id, title.Length > 0 ? title : "Empty note", NoteText.Preview(n.Text), ListStamp(n.UpdatedUtc),
-                selected: !_draft && n.Id == _selectedId));
-        }
+            _list.Children.Add(Row(n.Id, n.Name ?? "", NoteText.Preview(n.Text), ListStamp(n.UpdatedUtc), selected: !_draft && n.Id == _selectedId));
         if (notes.Count == 0 && !_draft)
         {
             TextBlock empty = Ui.Muted(_query.Length > 0 ? $"No note matches “{_query}”." : "No notes yet.", 12);
@@ -335,13 +386,14 @@ internal sealed class NotesView : Panel
 
     private Border Row(string? id, string title, string preview, string stamp, bool selected)
     {
+        bool faint = id is null || NoteText.IsUnnamed(title); // a draft, or a name still to be chosen
         var titleText = new TextBlock
         {
             Text = title,
             FontWeight = FontWeight.SemiBold,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            Foreground = Ui.Brush(id is null ? ThemeTokens.TextMuted : ThemeTokens.TextPrimary),
-            FontStyle = id is null ? FontStyle.Italic : FontStyle.Normal,
+            Foreground = Ui.Brush(faint ? ThemeTokens.TextMuted : ThemeTokens.TextPrimary),
+            FontStyle = faint ? FontStyle.Italic : FontStyle.Normal,
         };
         var when = new TextBlock { Text = stamp, FontSize = 11.5, Foreground = Ui.Brush(ThemeTokens.TextFaint), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
         var top = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { titleText, when } };

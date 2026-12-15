@@ -81,6 +81,20 @@ public static class LinkTargets
         return web && len <= (scheme?.Length ?? 4) ? 0 : len;
     }
 
+    private static readonly string[] Chromium = ["chrome", "msedge", "brave", "vivaldi", "opera", "chromium", "thorium"];
+    private static readonly string[] Gecko = ["firefox", "librewolf", "waterfox", "floorp", "zen"];
+
+    /// <summary>The switch that asks <paramref name="browserExe"/> (the default browser's program) for a new window:
+    /// <c>--new-window</c> for Chrome, Edge and their kin, <c>-new-window</c> for Firefox and its; null for one it
+    /// doesn't know.</summary>
+    public static string? NewWindowSwitch(string? browserExe)
+    {
+        string name = System.IO.Path.GetFileNameWithoutExtension((browserExe ?? "").Trim().Trim('"')).ToLowerInvariant();
+        if (Chromium.Contains(name)) return "--new-window";
+        if (Gecko.Contains(name)) return "-new-window";
+        return null;
+    }
+
     /// <summary>The markdown for a link to a file or folder dropped or pasted into a note: its name, linking to it
     /// (in angle brackets, so a path with spaces or brackets in it still works).</summary>
     public static string FileLink(string path)

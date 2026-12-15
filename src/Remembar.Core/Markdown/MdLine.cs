@@ -5,6 +5,10 @@ namespace Remembar.Markdown;
 /// <summary>One character as it reads: the character, its look, and where it links to.</summary>
 public readonly record struct MdChar(char C, MdStyle Style, string? Target);
 
+/// <summary>A link in a line: its words (from <see cref="TextStart"/> to <see cref="TextEnd"/> in the words as they
+/// read), where it goes, and where it's written in the markdown.</summary>
+public sealed record MdLink(int TextStart, int TextEnd, string Text, string Target, MdLinkSource Source);
+
 /// <summary>
 /// The words of one line as they're edited in place: the markdown (<see cref="Source"/>), what it reads as
 /// (<see cref="Text"/>, the markup hidden), and the sums between the two, so a caret in the words lands at the right
@@ -152,6 +156,68 @@ public sealed class MdLine
         while (s > 0 && !char.IsWhiteSpace(Text[s - 1])) s--;
         while (e < Text.Length && !char.IsWhiteSpace(Text[e])) e++;
         return (s, e);
+    }
+
+    /// <summary>The link whose words include the character at <paramref name="position"/> (in <see cref="Text"/>), or null.
+    /// A link with bold or code in its words is still one link.</summary>
+    public MdLink? LinkAt(int position)
+    {
+        for (int i = 0; i < Runs.Count; i++)
+        {
+            MdRun r = Runs[i];
+            if (r.Link is not { } link || r.Target is null || position < _at[i] || position >= _at[i] + r.Text.Length) continue;
+            int first = i, last = i;
+            while (first > 0 && Runs[first - 1].Link == link) first--;
+            while (last + 1 < Runs.Count && Runs[last + 1].Link == link) last++;
+            int start = _at[first], end = _at[last] + Runs[last].Text.Length;
+            return new MdLink(start, end, Text[start..end], r.Target, link);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Changes the link at <paramref name="position"/> to read <paramref name="text"/> and go to <paramref name="target"/>,
+    /// rewriting only the link: the new markdown, and where its end is in it (for the caret). Words left as they were keep
+    /// their markup (<c>[**bold** docs](x)</c> stays bold); words that showed the address follow a new one. Empty words
+    /// show the address. A bare address or <c>&lt;address&gt;</c> stays that way while its words are the address, and
+    /// becomes <c>[words](address)</c> once they aren't. An empty target takes the link off, leaving the words (a bare
+    /// address left behind is still a link: it's an address).
+    /// </summary>
+    public (string Source, int SourceCaret) EditLink(int position, string text, string target)
+    {
+        if (LinkAt(position) is not { } link) return (Source, ToSource(position));
+        MdLinkSource at = link.Source;
+        string words = OneLine(text).Trim();
+        string to = OneLine(target).Trim();
+        bool same = words.Length == 0 || words == link.Text;
+        string label = Source[at.LabelStart..at.LabelEnd];
+        string written;
+        if (to.Length == 0)
+            written = same && at.Form == MdLinkForm.Markdown && label.Length > 0 ? label : MdWriter.Escape(same ? link.Text : words);
+        else
+        {
+            // Words that showed the address follow it to the new one.
+            bool follows = same && link.Text == link.Target;
+            if (words.Length == 0 || follows) words = to;
+            if (words == to && at.Form != MdLinkForm.Markdown && Reads(at.Form == MdLinkForm.Bare ? to : $"<{to}>", to) is { } plain)
+                written = plain;
+            else
+            {
+                string bang = at.Form == MdLinkForm.Markdown && Source[at.Start] == '!' ? "!" : "";
+                string shown = words == link.Text && !follows && at.Form == MdLinkForm.Markdown && label.Length > 0 ? label : MdWriter.Escape(words);
+                written = $"{bang}[{shown}]({MdWriter.Destination(to)})";
+            }
+        }
+        return (Source[..at.Start] + written + Source[at.End..], at.Start + written.Length);
+    }
+
+    private static string OneLine(string? s) => (s ?? "").Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ');
+
+    // The markdown, when it reads back as one link to the target and nothing else.
+    private static string? Reads(string markdown, string target)
+    {
+        List<MdRun> runs = MdInline.Parse(markdown);
+        return runs is [{ Link: { } l } run] && run.Target == target && l.Start == 0 && l.End == markdown.Length ? markdown : null;
     }
 
     /// <summary>The markdown behind the words from <paramref name="start"/> to <paramref name="end"/>, markup and all (to
@@ -307,7 +373,7 @@ public static class MdWriter
         return fence + pad + text + pad + fence;
     }
 
-    private static string Escape(string text)
+    internal static string Escape(string text)
     {
         var sb = new StringBuilder(text.Length);
         for (int i = 0; i < text.Length; i++)
@@ -321,6 +387,6 @@ public static class MdWriter
         return sb.ToString();
     }
 
-    private static string Destination(string target) =>
+    internal static string Destination(string target) =>
         target.Any(c => c is ' ' or '(' or ')' or '<' or '>') ? $"<{target}>" : target;
 }

@@ -18,7 +18,25 @@ public enum MdStyle
 /// A stretch of a line as shown: its text, its look, where a link goes, and where the text sits in the line's markdown
 /// (<see cref="Text"/> is always <c>source.Substring(Start, Text.Length)</c>, so a click on it maps back to the source).
 /// </summary>
-public sealed record MdRun(string Text, MdStyle Style, string? Target, int Start);
+public sealed record MdRun(string Text, MdStyle Style, string? Target, int Start)
+{
+    /// <summary>The whole link this stretch is part of, as written in the markdown; null when it isn't one.</summary>
+    public MdLinkSource? Link { get; init; }
+}
+
+/// <summary>How a link is written: <c>[words](target)</c>, <c>&lt;target&gt;</c>, or a bare address or path.</summary>
+public enum MdLinkForm
+{
+    Markdown,
+    Angle,
+    Bare,
+}
+
+/// <summary>
+/// Where a whole link sits in a line's markdown: from <see cref="Start"/> to <see cref="End"/> (the brackets, the target
+/// and all), its words between <see cref="LabelStart"/> and <see cref="LabelEnd"/> (an empty label for <c>[](x)</c>).
+/// </summary>
+public sealed record MdLinkSource(int Start, int End, int LabelStart, int LabelEnd, MdLinkForm Form);
 
 /// <summary>
 /// The inline markdown of one line: <c>**bold**</c>, <c>*italic*</c>, <c>~~struck~~</c>, <c>`code`</c>,
@@ -45,12 +63,13 @@ public static class MdInline
         private int _textStart;
         private MdStyle _style;
         private string? _target;
+        private MdLinkSource? _link;
 
-        public void Run(int from, int to, MdStyle style, string? target)
+        public void Run(int from, int to, MdStyle style, string? target, MdLinkSource? link = null)
         {
             Flush();
-            (MdStyle outerStyle, string? outerTarget) = (_style, _target);
-            (_style, _target) = (style, target);
+            (MdStyle outerStyle, string? outerTarget, MdLinkSource? outerLink) = (_style, _target, _link);
+            (_style, _target, _link) = (style, target, link ?? (target is null ? null : _link));
             int i = from;
             while (i < to)
             {
@@ -72,7 +91,7 @@ public static class MdInline
                 i++;
             }
             Flush();
-            (_style, _target) = (outerStyle, outerTarget);
+            (_style, _target, _link) = (outerStyle, outerTarget, outerLink);
         }
 
         private void Append(char c, int at)
@@ -84,14 +103,14 @@ public static class MdInline
         private void Flush()
         {
             if (_text.Length == 0) return;
-            runs.Add(new MdRun(_text.ToString(), _style, _target, _textStart));
+            runs.Add(new MdRun(_text.ToString(), _style, _target, _textStart) { Link = _link });
             _text.Clear();
         }
 
-        private void Emit(string text, int at, MdStyle extra = MdStyle.None, string? target = null)
+        private void Emit(string text, int at, MdStyle extra = MdStyle.None, string? target = null, MdLinkSource? link = null)
         {
             Flush();
-            if (text.Length > 0) runs.Add(new MdRun(text, _style | extra, target ?? _target, at));
+            if (text.Length > 0) runs.Add(new MdRun(text, _style | extra, target ?? _target, at) { Link = link ?? _link });
         }
 
         // `code`, ``co`de``: the same number of backticks closes it. Returns where it ends, or null when it doesn't close.
@@ -149,11 +168,12 @@ public static class MdInline
             }
             if (dest.Length == 0) return null;
             int labelStart = open + 1;
-            if (close == labelStart) Emit(dest, destStart, MdStyle.Link, dest); // [](x): show where it goes
+            var link = new MdLinkSource(i, destEnd + 1, labelStart, close, MdLinkForm.Markdown);
+            if (close == labelStart) Emit(dest, destStart, MdStyle.Link, dest, link); // [](x): show where it goes
             else
             {
                 Flush();
-                Run(labelStart, close, _style | MdStyle.Link, dest);
+                Run(labelStart, close, _style | MdStyle.Link, dest, link);
             }
             return destEnd + 1;
         }
@@ -166,7 +186,7 @@ public static class MdInline
             string inner = s[(i + 1)..gt];
             if (inner.Length == 0 || inner.Contains('<') || inner.Contains('\n')) return null;
             if (LinkTargets.Resolve(inner).Kind == LinkKind.None) return null;
-            if (!inner.Contains(' ') || LinkTargets.LooksLikePath(inner)) { Emit(inner, i + 1, MdStyle.Link, inner); return gt + 1; }
+            if (!inner.Contains(' ') || LinkTargets.LooksLikePath(inner)) { Emit(inner, i + 1, MdStyle.Link, inner, new MdLinkSource(i, gt + 1, i + 1, gt, MdLinkForm.Angle)); return gt + 1; }
             return null;
         }
 
@@ -217,7 +237,7 @@ public static class MdInline
             int len = LinkTargets.BareLength(s, i, to);
             if (len <= 0) return null;
             string found = s.Substring(i, len);
-            Emit(found, i, MdStyle.Link, found);
+            Emit(found, i, MdStyle.Link, found, new MdLinkSource(i, i + len, i, i + len, MdLinkForm.Bare));
             return i + len;
         }
 

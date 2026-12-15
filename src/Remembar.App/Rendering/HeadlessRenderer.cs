@@ -109,7 +109,7 @@ internal static class HeadlessRenderer
         main.PoseSearch("");
         main.NewNote();
         Capture(main, outDir, "main_notes_new.png");
-        main.Notes.PoseTyping("# Things to ask at the 1:1\n- [ ] Whether the ARM64 build can ship by default\n- [ ] Time off in January");
+        main.Notes.PoseTyping("Things to ask at the 1:1", "- [ ] Whether the ARM64 build can ship by default\n- [ ] Time off in January");
         Capture(main, outDir, "main_notes_typed.png");
         main.Notes.PoseEdit(1, 6); // a line shows its markdown while it's edited
         Capture(main, outDir, "main_notes_editing.png");
@@ -117,7 +117,7 @@ internal static class HeadlessRenderer
         main.Notes.PoseDelete();
         Capture(main, outDir, "main_notes_delete.png");
         main.Notes.HandleEscape();
-        // Real keystrokes into a new note: Enter carries the checklist on, Tab nests, Enter on an empty item steps out and
+        // Real keystrokes into a new note: its name, then Enter carries the checklist on, Tab nests, Enter on an empty item steps out and
         // then ends the list, and Ctrl+Z / Ctrl+Y undo and redo the last run of typing.
         main.NewNote();
         Dispatcher.UIThread.RunJobs();
@@ -128,6 +128,8 @@ internal static class HeadlessRenderer
             Dispatcher.UIThread.RunJobs();
         }
         void Type(string text) { main.KeyTextInput(text); Dispatcher.UIThread.RunJobs(); }
+        Type("Weekend"); // a new note starts at its name; Enter goes on to the words
+        Press(Avalonia.Input.Key.Enter);
         Type("###");
         Type(" "); // "### " makes the line a heading, and the hashes go
         Type("Shopping");
@@ -231,6 +233,36 @@ internal static class HeadlessRenderer
         main.Editor!.PoseNotesEdit(4, 12);
         Capture(main, outDir, "main_task_markdown_editing.png");
         main.Editor!.HandleEscape();
+        // A real click on a link opens its popover (words and target); Enter saves new words, Ctrl+Z puts them back. A path
+        // shows "Show in folder", and the focus starts in the target when the words are the address.
+        string Notes() => shell.Store.All.First(t => t.Title.StartsWith("Call Bob")).Notes;
+        void Click(Point at, Avalonia.Input.MouseButton button = Avalonia.Input.MouseButton.Left)
+        {
+            main.MouseDown(at, button);
+            main.MouseUp(at, button);
+            Dispatcher.UIThread.RunJobs();
+        }
+        if (main.Editor!.PoseLinePoint(1, 30, main) is { } github)
+        {
+            Click(github);
+            Capture(main, outDir, "main_task_link_popover.png");
+            main.Editor!.PoseLinkTyped("the releases page", null);
+            Press(Avalonia.Input.Key.Enter);
+            Capture(main, outDir, "main_task_link_edited.png");
+            File.WriteAllText(Path.Combine(outDir, "main_task_link_edited.md"), Notes());
+            Press(Avalonia.Input.Key.Z, Avalonia.Input.RawInputModifiers.Control);
+            main.Editor!.FlushNotes(); // an undo saves after a pause, as typing does
+            File.WriteAllText(Path.Combine(outDir, "main_task_link_undone.md"), Notes());
+            main.Editor!.HandleEscape();
+        }
+        if (main.Editor!.PoseLinePoint(9, 12, main) is { } plan)
+        {
+            Click(plan);
+            Capture(main, outDir, "main_task_link_popover_path.png");
+            Press(Avalonia.Input.Key.Escape);
+            Capture(main, outDir, "main_task_link_popover_closed.png");
+            main.Editor!.HandleEscape();
+        }
         main.Editor!.PoseNotesEdit(12, 3); // inside the table: it's edited as a whole
         Capture(main, outDir, "main_task_markdown_table.png");
         main.Editor!.HandleEscape();
@@ -448,15 +480,15 @@ internal static class HeadlessRenderer
     private static Remembar.Notes.NoteStore SampleNotes()
     {
         var notes = Remembar.Notes.NoteStore.Load();
-        (string Text, TimeSpan Ago)[] samples =
+        (string? Name, string Text, TimeSpan Ago)[] samples =
         [
-            ("Gift ideas\nA book for Sam (the new Le Guin?), seeds for Mum, something for the office secret santa", TimeSpan.FromDays(6)),
-            ("Strip ideas\nA quiet mode for meetings. Maybe a count of notes too, or is that one bar too many?", TimeSpan.FromDays(1)),
-            ("Podcast Dave mentioned\nThe one about the **history of maps**: https://example.com/maps-podcast\n- [x] Find the first episode\n- [ ] Ask Dave which app he uses", TimeSpan.FromHours(2)),
+            (null, "A book for Sam (the new Le Guin?), seeds for Mum, something for the office secret santa", TimeSpan.FromDays(6)), // from before names
+            ("Strip ideas", "A quiet mode for meetings. Maybe a count of notes too, or is that one bar too many?", TimeSpan.FromDays(1)),
+            ("Podcast Dave mentioned", "The one about the **history of maps**: https://example.com/maps-podcast\n- [x] Find the first episode\n- [ ] Ask Dave which app he uses", TimeSpan.FromHours(2)),
         ];
-        foreach ((string text, TimeSpan ago) in samples)
+        foreach ((string? name, string text, TimeSpan ago) in samples)
         {
-            Remembar.Notes.Note n = notes.Add(text);
+            Remembar.Notes.Note n = notes.Add(name, text);
             n.CreatedUtc = n.UpdatedUtc = DateTime.UtcNow - ago; // render only: spread them out in time
         }
         return notes;
@@ -571,6 +603,7 @@ internal static class HeadlessRenderer
     private sealed class NoLinks : ILinkOpener
     {
         public OpenOutcome Open(string target) => OpenOutcome.Opened;
+        public OpenOutcome OpenInNewWindow(string target) => OpenOutcome.Opened;
         public OpenOutcome Reveal(string target) => OpenOutcome.Revealed;
     }
 
