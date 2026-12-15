@@ -57,11 +57,14 @@ internal sealed class RichLine : Control
     /// <summary>The words changed by typing, deleting or cutting (not by <see cref="SetSource"/>).</summary>
     public event Action<RichLine>? Edited;
 
-    /// <summary>A link was clicked: open it.</summary>
-    public event Action<RichLine, string>? LinkClicked;
+    /// <summary>A link was Ctrl+clicked (open it) or middle-clicked (open it in a new window: true).</summary>
+    public event Action<RichLine, string, bool>? LinkOpened;
+
+    /// <summary>A link was clicked: edit its words and where it goes.</summary>
+    public event Action<RichLine, MdLink>? LinkEditRequested;
 
     /// <summary>A link was right-clicked: offer its menu.</summary>
-    public event Action<RichLine, string>? LinkMenu;
+    public event Action<RichLine, MdLink>? LinkMenu;
 
     /// <summary>Ctrl+V: the editor pastes (it may add lines).</summary>
     public event Action<RichLine>? PasteRequested;
@@ -271,16 +274,22 @@ internal sealed class RichLine : Control
     /// <summary>The place in the words nearest <paramref name="p"/> (in this control's coordinates).</summary>
     public int PositionAt(Point p) => Math.Clamp(Layout(Bounds.Width).HitTestPoint(p).TextPosition, 0, _line.Text.Length);
 
-    private string? LinkAt(Point p)
+    /// <summary>Where the words from <paramref name="start"/> to <paramref name="end"/> are drawn (all of it, when they
+    /// wrap): what a link's popover hangs under.</summary>
+    public Rect RangeBounds(int start, int end)
+    {
+        Rect? all = null;
+        foreach (Rect r in Layout(Bounds.Width).HitTestTextRange(start, Math.Max(0, end - start)))
+            all = all is { } a ? a.Union(r) : r;
+        return all ?? CaretRect(start);
+    }
+
+    // The link under the pointer: the character hit, not the nearest caret place (a click on a link's last letter's right
+    // half is still on the link).
+    private MdLink? LinkAt(Point p)
     {
         TextHitTestResult hit = Layout(Bounds.Width).HitTestPoint(p);
-        if (!hit.IsInside) return null;
-        for (int i = 0; i < _line.Runs.Count; i++)
-        {
-            int start = _line.RunStart(i);
-            if (hit.TextPosition >= start && hit.TextPosition < start + _line.Runs[i].Text.Length) return _line.Runs[i].Target;
-        }
-        return null;
+        return hit.IsInside ? _line.LinkAt(hit.CharacterHit.FirstCharacterIndex) : null;
     }
 
     /// <summary>The caret is on the first line as drawn (wrapping included): Up leaves the line.</summary>
@@ -440,7 +449,7 @@ internal sealed class RichLine : Control
         base.OnPointerPressed(e);
         PointerPointProperties props = e.GetCurrentPoint(this).Properties;
         Point p = e.GetPosition(this);
-        string? link = LinkAt(p);
+        MdLink? link = LinkAt(p);
         bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         if (props.IsRightButtonPressed)
         {
@@ -450,9 +459,21 @@ internal sealed class RichLine : Control
             ShowEditMenu();
             return;
         }
+        if (props.IsMiddleButtonPressed && link is not null)
+        {
+            e.Handled = true;
+            LinkOpened?.Invoke(this, link.Target, true);
+            return;
+        }
         if (!props.IsLeftButtonPressed) return;
         e.Handled = true;
-        if (link is not null && !shift && e.ClickCount == 1) { LinkClicked?.Invoke(this, link); return; }
+        // A click edits a link; Ctrl+click opens it; Shift+click selects up to it, as anywhere.
+        if (link is not null && !shift && e.ClickCount == 1)
+        {
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Control)) LinkOpened?.Invoke(this, link.Target, false);
+            else LinkEditRequested?.Invoke(this, link);
+            return;
+        }
         Focus();
         int at = PositionAt(p);
         if (e.ClickCount == 2) { (int s, int end) = _line.WordAt(at); SetCaret(end, s); return; }
@@ -476,9 +497,9 @@ internal sealed class RichLine : Control
             DragMoved?.Invoke(this, e);
             return;
         }
-        string? link = LinkAt(p);
+        MdLink? link = LinkAt(p);
         Cursor = new Cursor(link is null ? StandardCursorType.Ibeam : StandardCursorType.Hand);
-        ToolTip.SetTip(this, link is null ? null : MarkdownEditor.LinkTip(link));
+        ToolTip.SetTip(this, link is null ? null : MarkdownEditor.LinkTip(link.Target, editable: true));
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)

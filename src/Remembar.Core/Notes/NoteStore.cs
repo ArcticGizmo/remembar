@@ -4,11 +4,15 @@ using Remembar.Store;
 
 namespace Remembar.Notes;
 
-/// <summary>A note: free text jotted down, apart from any task. Its first line reads as its title.</summary>
+/// <summary>A note: free text jotted down, apart from any task, under a name of its own.</summary>
 public sealed class Note
 {
     /// <summary>Stable 32-hex id.</summary>
     public string Id { get; set; } = Guid.NewGuid().ToString("n");
+
+    /// <summary>What the note is called; never blank in the store. One not named by hand is "Unnamed (n)"
+    /// (<see cref="NoteText.Unnamed"/>), and so is every note from before notes had names (file version 1).</summary>
+    public string? Name { get; set; }
 
     public string Text { get; set; } = "";
 
@@ -60,7 +64,13 @@ public sealed class NoteStore
             json = File.ReadAllText(path);
             List<Note> notes = JsonSerializer.Deserialize(json, NoteJsonContext.Default.NoteFile)?.Notes ?? [];
             foreach (Note n in notes) n.Text ??= "";
-            return new NoteStore(path, notes, clock);
+            var store = new NoteStore(path, notes, clock);
+            // Notes from before names (and any that lost theirs) are "Unnamed (n)", oldest first, for you to rename.
+            // Saved at once, so the numbers don't shift if another note comes or goes first.
+            List<Note> nameless = notes.Where(n => string.IsNullOrWhiteSpace(n.Name)).OrderBy(n => n.CreatedUtc).ToList();
+            foreach (Note n in nameless) n.Name = store.NextUnnamed();
+            if (nameless.Count > 0) store.Save();
+            return store;
         }
         catch (Exception ex)
         {
@@ -79,11 +89,16 @@ public sealed class NoteStore
 
     public Note? Get(string id) => _notes.Find(n => n.Id == id);
 
-    /// <summary>Adds a note and saves. Returns it.</summary>
-    public Note Add(string text)
+    /// <summary>The next free "Unnamed (n)": one past the highest in use.</summary>
+    public string NextUnnamed() =>
+        NoteText.Unnamed(_notes.Select(n => NoteText.UnnamedNumber(n.Name)).DefaultIfEmpty(0).Max() + 1);
+
+    /// <summary>Adds a note and saves. Returns it. A blank <paramref name="name"/> makes it the next "Unnamed (n)".</summary>
+    public Note Add(string? name, string text)
     {
         DateTime now = _clock.GetUtcNow().UtcDateTime;
-        var note = new Note { Text = text, CreatedUtc = now, UpdatedUtc = now };
+        name = name?.Trim();
+        var note = new Note { Name = string.IsNullOrEmpty(name) ? NextUnnamed() : name, Text = text, CreatedUtc = now, UpdatedUtc = now };
         _notes.Add(note);
         Commit();
         return note;
@@ -96,6 +111,19 @@ public sealed class NoteStore
         if (Get(id) is not { } note) return false;
         if (note.Text == text) return true;
         note.Text = text;
+        note.UpdatedUtc = _clock.GetUtcNow().UtcDateTime;
+        Commit();
+        return true;
+    }
+
+    /// <summary>Renames a note (trimmed), stamps it and saves. False when there's no such note or the name is blank
+    /// (a note always has one); true (and nothing saved) when it's unchanged.</summary>
+    public bool Rename(string id, string name)
+    {
+        name = (name ?? "").Trim();
+        if (Get(id) is not { } note || name.Length == 0) return false;
+        if (note.Name == name) return true;
+        note.Name = name;
         note.UpdatedUtc = _clock.GetUtcNow().UtcDateTime;
         Commit();
         return true;
@@ -118,6 +146,12 @@ public sealed class NoteStore
 
     private void Commit()
     {
+        Save();
+        Changed?.Invoke();
+    }
+
+    private void Save()
+    {
         try
         {
             var file = new NoteFile { Version = NoteFile.CurrentVersion, Notes = _notes };
@@ -125,36 +159,42 @@ public sealed class NoteStore
         }
         // Losing a write is better than crashing the tray; the log keeps the trace.
         catch (Exception ex) { Diagnostics.Swallowed(ex, "NoteStore.Save"); }
-        Changed?.Invoke();
     }
 }
 
 /// <summary>How a note reads in a list, and whether it matches a search. Pure.</summary>
 public static class NoteText
 {
-    private const int TitleMax = 80;
     private const int PreviewMax = 140;
+    private const string UnnamedPrefix = "Unnamed (";
 
-    /// <summary>Its first line with any text on it, trimmed (and cut short if long); empty for a blank note.</summary>
-    public static string Title(string text)
-    {
-        string line = Lines(text).FirstOrDefault() ?? "";
-        return line.Length > TitleMax ? line[..(TitleMax - 1)].TrimEnd() + "…" : line;
-    }
+    /// <summary>The name a note gets when it isn't given one: "Unnamed (3)".</summary>
+    public static string Unnamed(int number) => $"{UnnamedPrefix}{number})";
 
-    /// <summary>The lines after the title, run together on one line (and cut short); empty when there are none.</summary>
+    /// <summary>The n of an "Unnamed (n)" name; 0 for any other name.</summary>
+    public static int UnnamedNumber(string? name) =>
+        name is not null && name.StartsWith(UnnamedPrefix, StringComparison.Ordinal) && name.EndsWith(')')
+        && int.TryParse(name.AsSpan(UnnamedPrefix.Length, name.Length - UnnamedPrefix.Length - 1), System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out int n) && n > 0 ? n : 0;
+
+    /// <summary>The name is one the store gave it, not one you chose.</summary>
+    public static bool IsUnnamed(string? name) => UnnamedNumber(name) > 0;
+
+    /// <summary>Its lines run together on one line as they read (and cut short); empty for a blank note.</summary>
     public static string Preview(string text)
     {
-        string rest = string.Join(" ", Lines(text).Skip(1));
-        return rest.Length > PreviewMax ? rest[..(PreviewMax - 1)].TrimEnd() + "…" : rest;
+        string all = string.Join(" ", Lines(text));
+        return all.Length > PreviewMax ? all[..(PreviewMax - 1)].TrimEnd() + "…" : all;
     }
 
-    /// <summary>Every word of <paramref name="query"/> appears in the note, case ignored. An empty query matches all.</summary>
+    /// <summary>Every word of <paramref name="query"/> appears in the note's name or text, case ignored. An empty query
+    /// matches all.</summary>
     public static bool Matches(Note note, string? query)
     {
         if (string.IsNullOrWhiteSpace(query)) return true;
         return query.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                    .All(word => note.Text.Contains(word, StringComparison.OrdinalIgnoreCase));
+                    .All(word => (note.Name ?? "").Contains(word, StringComparison.OrdinalIgnoreCase)
+                              || note.Text.Contains(word, StringComparison.OrdinalIgnoreCase));
     }
 
     // Each line as it reads: markdown's markers gone ("# Gift ideas" is "Gift ideas", "- [ ] seeds" is "seeds"), fences
@@ -175,7 +215,8 @@ public static class NoteText
 /// <summary>The on-disk shape of <c>notes.json</c>.</summary>
 public sealed class NoteFile
 {
-    public const int CurrentVersion = 1;
+    /// <summary>2: notes have names (version 1 notes are named "Unnamed (n)" on load).</summary>
+    public const int CurrentVersion = 2;
     public int Version { get; set; } = CurrentVersion;
     public List<Note> Notes { get; set; } = [];
 }

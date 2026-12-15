@@ -107,11 +107,15 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
   line (no soft wraps joining them); fenced code and pipe tables are the only multi-line blocks and are edited as plain
   text while focused. A selection within a line is the `RichLine`'s; one across lines is the editor's (`Pos` anchor and
   focus, drawn through `RichLine.Highlight`), and copying either gives the markdown underneath (`CrossMarkdown`: a line
-  taken from its start keeps its marker). `RichLine` has no IME composition client yet (CJK input). Links open through `ILinkOpener`, off the
+  taken from its start keeps its marker). `RichLine` has no IME composition client yet (CJK input). A click on a link opens `LinkPopover` (its words and target, rewritten
+  by Core `MdLine.EditLink`, which touches only that link), Ctrl+click opens it and a middle-click opens a web page in a new
+  browser window (`ILinkOpener.OpenInNewWindow`). Links open through `ILinkOpener`, off the
   UI thread (a dead share can stall); a program or script is revealed in Explorer, never run.
 - **Notes are not tasks.** `TodoItem.Notes` is a task's own notes; the Notes tab is `Remembar.Notes` (`Note`,
-  `NoteStore`), kept in `notes.json` with no dates, reminders or history. A note saves as you type (debounced, and on
-  leaving it); a new one is a draft until something's typed, and one left blank is deleted.
+  `NoteStore`), kept in `notes.json` with no dates, reminders or history. A note has a `Name`, never blank in the store:
+  one not named is "Unnamed (n)" (`NoteText.Unnamed`, the next free n), which is also what notes from before names
+  (file version 1) get on load. Name and text save as you type (debounced, and on leaving it); a new one is a draft
+  until something's typed, and one left with no text and an "Unnamed (n)" name is deleted.
 - **Windows talk to the app through `IAppShell`**, never `App` directly: the store, settings, `SaveSettings()`
   (persists and applies live: theme, reminder schedule), hotkey rebinding, and opening the palette or a window. The
   headless renderer supplies a fake shell; that's what keeps every window renderable offscreen.

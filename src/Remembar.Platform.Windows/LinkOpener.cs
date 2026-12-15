@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Remembar.Markdown;
 
 namespace Remembar.Platform.Windows;
@@ -27,6 +28,38 @@ public sealed class LinkOpener : ILinkOpener
             default:
                 return OpenOutcome.NotALink;
         }
+    }
+
+    public OpenOutcome OpenInNewWindow(string target)
+    {
+        (LinkKind kind, string resolved) = LinkTargets.Resolve(target);
+        if (kind != LinkKind.Web || !Uri.TryCreate(resolved, UriKind.Absolute, out Uri? uri) || uri.Scheme is not ("http" or "https"))
+            return Open(target);
+        if (DefaultBrowser() is { } exe && LinkTargets.NewWindowSwitch(exe) is { } newWindow)
+        {
+            // The address as one escaped argument after the switch: it starts "http", so it can't be read as another switch.
+            var psi = new ProcessStartInfo(exe) { UseShellExecute = false };
+            psi.ArgumentList.Add(newWindow);
+            psi.ArgumentList.Add(uri.AbsoluteUri);
+            if (Start(psi)) return OpenOutcome.Opened;
+        }
+        return Open(target);
+    }
+
+    private const int AssocfIsProtocol = 0x1000;
+    private const int AssocstrExecutable = 2;
+
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+    private static extern int AssocQueryString(int flags, int str, string assoc, string? extra, [Out] char[]? output, ref uint length);
+
+    // The program that opens https links: the default browser, as the shell resolves it (whichever registry key holds it).
+    private static string? DefaultBrowser()
+    {
+        var buffer = new char[1024];
+        uint length = (uint)buffer.Length;
+        if (AssocQueryString(AssocfIsProtocol, AssocstrExecutable, "https", "open", buffer, ref length) != 0 || length <= 1) return null;
+        string exe = new string(buffer, 0, (int)length - 1);
+        return File.Exists(exe) ? exe : null;
     }
 
     public OpenOutcome Reveal(string target)

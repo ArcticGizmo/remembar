@@ -2,6 +2,7 @@ using ArcticGizmo.Avalonia.Palette;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
@@ -33,7 +34,9 @@ namespace Remembar.App.Views;
 /// across lines, Esc stops editing. A selection can run across lines (Shift with the arrows, a drag, Shift+click, Ctrl+A):
 /// copying it copies the markdown underneath, markers and all, and typing, Backspace, Tab or a paste acts on all of it.
 /// Pasting a link over selected words links them; pasting or dropping files adds links
-/// to them. Clicking a link opens it (through <see cref="ILinkOpener"/>); right-click offers its folder and a copy.</para>
+/// to them. Clicking a link opens a <see cref="LinkPopover"/> under it to change its words and where it goes; Ctrl+click
+/// opens it (through <see cref="ILinkOpener"/>), a middle-click opens a web page in a new browser window, and right-click
+/// offers its folder and a copy. In a table a click edits the table, as anywhere in one.</para>
 /// </remarks>
 internal sealed class MarkdownEditor : Border
 {
@@ -54,6 +57,15 @@ internal sealed class MarkdownEditor : Border
     private readonly DispatcherTimer _statusTimer;
     private readonly DispatcherTimer _typingTimer;
     private readonly Button _modeButton;
+    private readonly Popup _linkPopup = new()
+    {
+        ShouldUseOverlayLayer = true, // inside the window: no focus taken from another app, and it renders headless
+        IsLightDismissEnabled = true,
+        OverlayDismissEventPassThrough = true, // a click elsewhere in the note lands there too
+        Placement = PlacementMode.BottomEdgeAlignedLeft,
+        VerticalOffset = 4,
+    };
+    private (RichLine Line, int End)? _linkAt;
     private List<string> _lines = [""];
     private int _rawLine = -1;
     private (int First, int Count) _rawRange;
@@ -195,6 +207,12 @@ internal sealed class MarkdownEditor : Border
         _modeButton = Ui.IconButton(Icons.Code, "", ToggleSourceMode, 15);
         PaintModeButton();
 
+        // A new popover may open in the same click that dismissed the last: only clear up when none is showing.
+        _linkPopup.Closed += (_, _) =>
+        {
+            if (!_linkPopup.IsOpen) _linkPopup.Child = null;
+        };
+
         // Clicking below the last line edits the end of the note.
         var below = new Border { Background = Brushes.Transparent, MinHeight = 24, Cursor = new Cursor(StandardCursorType.Ibeam) };
         below.PointerPressed += (_, e) =>
@@ -208,6 +226,8 @@ internal sealed class MarkdownEditor : Border
         DockPanel.SetDock(_rows, Dock.Top);
         DockPanel.SetDock(_source, Dock.Top);
         DockPanel.SetDock(_sink, Dock.Top);
+        DockPanel.SetDock(_linkPopup, Dock.Top);
+        stack.Children.Add(_linkPopup);
         stack.Children.Add(_status);
         stack.Children.Add(_sink);
         stack.Children.Add(_rows);
@@ -244,8 +264,10 @@ internal sealed class MarkdownEditor : Border
     /// <summary>The note, as markdown.</summary>
     public string Text => MdBlocks.Join(_lines);
 
-    /// <summary>Something in the note has the keyboard: a line, a code block, or the markdown view.</summary>
-    public bool IsEditing => Focused() is Visual v && (v is RichLine || v == _raw || v == _source) && v.FindAncestorOfType<MarkdownEditor>() == this;
+    /// <summary>Something in the note has the keyboard: a line, a code block, or the markdown view; or a link's popover
+    /// is open.</summary>
+    public bool IsEditing => _linkPopup.IsOpen
+                             || (Focused() is Visual v && (v is RichLine || v == _raw || v == _source) && v.FindAncestorOfType<MarkdownEditor>() == this);
 
     /// <summary>The button that switches between the formatted note and its markdown. The host places it.</summary>
     public Button ModeButton => _modeButton;
@@ -264,6 +286,22 @@ internal sealed class MarkdownEditor : Border
         Rebuild(keepFocus: false);
     }
 
+    /// <summary>Takes the keyboard focus somewhere harmless (an invisible stand-in in the editor), so whatever had it
+    /// lets go without anything else being edited.</summary>
+    public void ParkFocus() => _sink.Focus();
+
+    /// <summary>Puts the cursor at the start of the note.</summary>
+    public void FocusStart()
+    {
+        if (_sourceMode)
+        {
+            _source.Focus();
+            _source.CaretIndex = 0;
+            return;
+        }
+        FocusLine(0, 0);
+    }
+
     /// <summary>Puts the cursor at the end of the note.</summary>
     public void FocusEnd()
     {
@@ -279,6 +317,7 @@ internal sealed class MarkdownEditor : Border
     /// <summary>Esc: stops editing. True when something was being edited.</summary>
     public bool HandleEscape()
     {
+        if (_linkPopup.IsOpen) { CloseLinkPopover(refocus: true); return true; }
         if (CrossActive) { CollapseCross(toEnd: _crossFocus!.Value.CompareTo(_crossAnchor!.Value) >= 0); return true; }
         if (!IsEditing && _rawLine < 0) return false;
         _sink.Focus();
@@ -318,6 +357,9 @@ internal sealed class MarkdownEditor : Border
 
     /// <summary>Headless render only: what a copy of the selection across lines would put on the clipboard.</summary>
     internal string PoseSelection() => CrossActive ? CrossMarkdown() : "";
+
+    /// <summary>Headless render only: types into an open link popover's boxes.</summary>
+    internal void PoseLinkTyped(string? text, string? target) => (_linkPopup.Child as LinkPopover)?.PoseTyped(text, target);
 
     /// <summary>Headless render only: shows the markdown.</summary>
     internal void PoseSource() { if (!_sourceMode) ToggleSourceMode(); }
@@ -411,8 +453,9 @@ internal sealed class MarkdownEditor : Border
         line.SetSource(plain ? text : text[b.ContentStart..], 0);
         row.Line = line;
         line.Edited += _ => OnLineEdited(row);
-        line.LinkClicked += (_, target) => Open(target, reveal: false);
-        line.LinkMenu += (s, target) => LinkMenu(s, target);
+        line.LinkOpened += (_, target, newWindow) => Open(target, reveal: false, newWindow);
+        line.LinkEditRequested += (_, link) => EditLink(row, line, link);
+        line.LinkMenu += (_, link) => LinkMenu(line, link.Target, () => EditLink(row, line, link));
         line.PasteRequested += _ => Paste(row);
         line.DragMoved += (_, e) => OnDragMoved(row, line, e);
         line.LostFocus += (_, _) => Dispatcher.UIThread.Post(StopIfFocusLeft, DispatcherPriority.Background);
@@ -670,7 +713,7 @@ internal sealed class MarkdownEditor : Border
         {
             string? target = CellLink(tb, e.GetPosition(tb));
             tb.Cursor = new Cursor(target is null ? StandardCursorType.Ibeam : StandardCursorType.Hand);
-            ToolTip.SetTip(tb, target is null ? null : LinkTip(target));
+            ToolTip.SetTip(tb, target is null ? null : LinkTip(target, editable: false));
         };
         return tb;
     }
@@ -680,12 +723,14 @@ internal sealed class MarkdownEditor : Border
         if (tb.Tag is not InlineMap map) return null;
         TextHitTestResult hit = tb.TextLayout.HitTestPoint(p);
         if (!hit.IsInside) return null;
+        int position = hit.CharacterHit.FirstCharacterIndex;
         foreach ((int at, MdRun run) in map.Runs)
-            if (hit.TextPosition >= at && hit.TextPosition < at + run.Text.Length) return run.Target;
+            if (position >= at && position < at + run.Text.Length) return run.Target;
         return null;
     }
 
-    // A click on a code block or table: a link in a cell opens; anywhere else edits its text, at the line clicked.
+    // A click on a code block or table edits its text, at the line clicked. A link in a cell opens on Ctrl+click (a
+    // middle-click: in a new window) and offers its menu on right-click; a plain click edits the table, link and all.
     private void OnBlockPressed(Row row, PointerPressedEventArgs e)
     {
         if (_sourceMode) return;
@@ -693,10 +738,10 @@ internal sealed class MarkdownEditor : Border
         TextBlock? tb = (e.Source as Visual)?.FindAncestorOfType<TextBlock>(includeSelf: true);
         if (tb is not null && CellLink(tb, e.GetPosition(tb)) is { } target)
         {
-            e.Handled = true;
-            if (props.IsRightButtonPressed) LinkMenu(tb, target);
-            else if (props.IsLeftButtonPressed) Open(target, reveal: false);
-            return;
+            bool ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+            if (props.IsRightButtonPressed) { e.Handled = true; LinkMenu(tb, target); return; }
+            if (props.IsMiddleButtonPressed) { e.Handled = true; Open(target, reveal: false, newWindow: true); return; }
+            if (props.IsLeftButtonPressed && ctrl) { e.Handled = true; Open(target, reveal: false); return; }
         }
         if (!props.IsLeftButtonPressed) return;
         e.Handled = true;
@@ -796,6 +841,7 @@ internal sealed class MarkdownEditor : Border
 
     private void OnKey(object? sender, KeyEventArgs e)
     {
+        if (InPopover(e.Source)) return;
         if (CrossActive) { OnCrossKey(e); return; }
         if (e.Source is RichLine line && line.FindAncestorOfType<Row>() is { } row && row.Parent == _rows) OnLineKey(row, line, e);
         else if (e.Source == _raw && _rawLine >= 0) OnRawKey(e);
@@ -1294,8 +1340,12 @@ internal sealed class MarkdownEditor : Border
     }
 
     // Typing over a selection across lines replaces all of it.
+    // The link popover's boxes and buttons are the popover's: none of the note's keys, typing or presses apply there.
+    private static bool InPopover(object? source) => (source as Visual)?.FindAncestorOfType<LinkPopover>(includeSelf: true) is not null;
+
     private void OnTextInputTunnel(object? sender, TextInputEventArgs e)
     {
+        if (InPopover(e.Source)) return;
         if (!CrossActive || string.IsNullOrEmpty(e.Text) || e.Text.All(char.IsControl)) return;
         e.Handled = true;
         string text = new(e.Text.Where(c => !char.IsControl(c)).ToArray());
@@ -1328,7 +1378,7 @@ internal sealed class MarkdownEditor : Border
     // A click with Shift extends the selection to where it lands; any other click drops a selection across lines.
     private void OnPressTunnel(object? sender, PointerPressedEventArgs e)
     {
-        if (_sourceMode) return;
+        if (_sourceMode || InPopover(e.Source)) return;
         PointerPointProperties props = e.GetCurrentPoint(this).Properties;
         if (props.IsRightButtonPressed && CrossActive)
         {
@@ -1624,19 +1674,73 @@ internal sealed class MarkdownEditor : Border
 
     // ── Links ─────────────────────────────────────────────────────────────────────────────────────────────
 
-    /// <summary>A link's tooltip: where it goes, and what a click does.</summary>
-    public static string LinkTip(string target)
+    /// <summary>A link's tooltip: where it goes, and what a click does. <paramref name="editable"/>: a click edits the
+    /// link (a line's), rather than the table it's in.</summary>
+    public static string LinkTip(string target, bool editable)
     {
         (LinkKind kind, string resolved) = LinkTargets.Resolve(target);
+        string click = editable ? "Click to edit" : "Click to edit the table";
         return kind switch
         {
-            LinkKind.Web => $"{resolved}\nClick to open · right-click for more",
-            LinkKind.Path => $"{resolved}\nClick to open · right-click to show it in its folder",
-            _ => $"{target}\nNot a web address or a full path, so there's nothing to open",
+            LinkKind.Web => $"{resolved}\n{click} · Ctrl+click to open · middle-click for a new window",
+            LinkKind.Path => $"{resolved}\n{click} · Ctrl+click to open · right-click to show it in its folder",
+            _ => $"{target}\n{click} · not a web address or a full path, so there's nothing to open",
         };
     }
 
-    private void LinkMenu(Control at, string target)
+    // A click on a link in a line: a card under it to change its words and where it goes. What's saved is checked against
+    // the line as it was when the card opened, so a note changed meanwhile (another window) isn't written over.
+    private void EditLink(Row row, RichLine line, MdLink link)
+    {
+        if (_sourceMode || row.Parent != _rows) return;
+        ClearCross();
+        int index = row.Block.FirstLine, position = link.TextStart;
+        string source = line.Source;
+        var card = new LinkPopover(link,
+            save: (text, target) => SaveLink(index, source, position, text, target),
+            open: target => Open(target, reveal: false),
+            reveal: target => Open(target, reveal: true),
+            copy: target => Copy(LinkTargets.Resolve(target) is { Kind: not LinkKind.None, Target: var resolved } ? resolved : target),
+            cancel: () => CloseLinkPopover(refocus: true));
+        _linkPopup.IsOpen = false;
+        _linkAt = (line, link.TextEnd);
+        _linkPopup.PlacementTarget = line;
+        _linkPopup.PlacementRect = line.RangeBounds(link.TextStart, link.TextEnd);
+        _linkPopup.Child = card;
+        _linkPopup.IsOpen = true;
+        card.FocusFirst();
+    }
+
+    // Esc or Cancel: nothing changes. The caret goes back to the end of the link when asked (a click elsewhere puts it
+    // where it clicked instead).
+    private void CloseLinkPopover(bool refocus)
+    {
+        if (!_linkPopup.IsOpen) return;
+        _linkPopup.IsOpen = false;
+        if (refocus && _linkAt is ({ } line, int end) && line.FindAncestorOfType<Row>() is { } row && row.Parent == _rows)
+        {
+            line.Focus();
+            line.SetCaret(end);
+        }
+    }
+
+    private void SaveLink(int index, string source, int position, string text, string target)
+    {
+        _linkPopup.IsOpen = false;
+        if (RowAt(index) is not { Line: { } line } row || row.Block.FirstLine != index || line.Source != source) return;
+        (string written, int caret) = line.Line.EditLink(position, text, target);
+        if (written == source)
+        {
+            FocusLine(index, row.Prefix.Length + caret);
+            return;
+        }
+        BeginChange(typing: false);
+        _lines[index] = row.Prefix + written;
+        Rebuild((index, row.Prefix.Length + caret));
+        EndChange(immediate: true);
+    }
+
+    private void LinkMenu(Control at, string target, Action? edit = null)
     {
         (LinkKind kind, string resolved) = LinkTargets.Resolve(target);
         var menu = new MenuFlyout { Placement = PlacementMode.Pointer };
@@ -1646,7 +1750,9 @@ internal sealed class MarkdownEditor : Border
             item.Click += (_, _) => act();
             return item;
         }
+        if (edit is not null) menu.Items.Add(Item("Edit link", Icons.Edit, edit));
         if (kind != LinkKind.None) menu.Items.Add(Item(kind == LinkKind.Web ? "Open in browser" : "Open", Icons.OpenWindow, () => Open(target, reveal: false)));
+        if (kind == LinkKind.Web) menu.Items.Add(Item("Open in a new window", Icons.OpenWindow, () => Open(target, reveal: false, newWindow: true)));
         if (kind == LinkKind.Path) menu.Items.Add(Item("Show in folder", Icons.Folder, () => Open(target, reveal: true)));
         menu.Items.Add(Item("Copy link", Icons.Link, () => Copy(kind == LinkKind.None ? target : resolved)));
         menu.ShowAt(at, showAtPointer: true);
@@ -1662,10 +1768,10 @@ internal sealed class MarkdownEditor : Border
     }
 
     // Opening a path can stall on a network share that's gone, so it's done off the UI thread.
-    private async void Open(string target, bool reveal)
+    private async void Open(string target, bool reveal, bool newWindow = false)
     {
         OpenOutcome outcome;
-        try { outcome = await Task.Run(() => reveal ? _links.Reveal(target) : _links.Open(target)); }
+        try { outcome = await Task.Run(() => reveal ? _links.Reveal(target) : newWindow ? _links.OpenInNewWindow(target) : _links.Open(target)); }
         catch (Exception ex)
         {
             Diagnostics.Swallowed(ex, "MarkdownEditor.Open");

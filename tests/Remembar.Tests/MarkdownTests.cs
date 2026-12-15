@@ -161,6 +161,75 @@ public sealed class MarkdownTests
     [InlineData("`C:\\code`", "[C:\\code:Code]")]
     public void Inline_markup_reads_as(string text, string expected) => Assert.Equal(expected, Show(text));
 
+    // ── Editing a link (a click opens its popover) ──
+
+    [Theory]
+    [InlineData("a [**b** c](x) d", 2, 2, 5, "b c", "x")]
+    [InlineData("a [**b** c](x) d", 4, 2, 5, "b c", "x")]
+    [InlineData("go https://x.org now", 5, 3, 16, "https://x.org", "https://x.org")]
+    [InlineData("<C:\\My Docs\\a.txt>", 0, 0, 16, "C:\\My Docs\\a.txt", "C:\\My Docs\\a.txt")]
+    public void A_click_finds_the_whole_link(string source, int at, int start, int end, string text, string target)
+    {
+        MdLink link = new MdLine(source).LinkAt(at)!;
+        Assert.Equal((start, end, text, target), (link.TextStart, link.TextEnd, link.Text, link.Target));
+    }
+
+    [Theory]
+    [InlineData("a [b](x) d", 5)] // the "d"
+    [InlineData("a [b](x) d", 1)] // the space before it
+    [InlineData("plain words", 0)]
+    public void A_click_off_a_link_finds_none(string source, int at) => Assert.Null(new MdLine(source).LinkAt(at));
+
+    [Theory]
+    // New target, same words.
+    [InlineData("see [docs](https://x.org) now", 4, "docs", "https://y.org", "see [docs](https://y.org) now")]
+    // Words left alone keep their markup.
+    [InlineData("[**bold** docs](https://x.org)", 0, "bold docs", "https://y.org", "[**bold** docs](https://y.org)")]
+    [InlineData("[**bold** docs](https://x.org)", 0, "new words", "https://x.org", "[new words](https://x.org)")]
+    // A bare address stays bare while it reads as itself, and gets words when given some.
+    [InlineData("go https://x.org now", 3, "https://x.org", "https://y.org", "go https://y.org now")]
+    [InlineData("go https://x.org now", 3, "the site", "https://x.org", "go [the site](https://x.org) now")]
+    [InlineData("in C:\\work\\notes.txt, ok", 3, "C:\\work\\notes.txt", "C:\\work\\other.txt", "in C:\\work\\other.txt, ok")]
+    [InlineData("go https://x.org now", 3, "https://x.org", "C:\\My Docs\\a.txt", "go [C:\\My Docs\\a.txt](<C:\\My Docs\\a.txt>) now")]
+    [InlineData("<https://x.org>", 0, "https://x.org", "https://y.org", "<https://y.org>")]
+    // Words that showed the address follow it; empty words show it.
+    [InlineData("[](https://x.org)", 0, "https://x.org", "https://y.org", "[https://y.org](https://y.org)")]
+    [InlineData("[docs](https://x.org)", 0, "", "https://x.org", "[https://x.org](https://x.org)")]
+    // Targets with spaces go in angle brackets; brackets in the words are escaped; an image stays one.
+    [InlineData("[spec](x)", 0, "spec", "C:\\My Docs\\spec.pdf", "[spec](<C:\\My Docs\\spec.pdf>)")]
+    [InlineData("[docs](https://x.org)", 0, "a [b]", "https://x.org", "[a \\[b\\]](https://x.org)")]
+    [InlineData("![shot](C:\\pics\\a.png)", 0, "shot", "C:\\pics\\b.png", "![shot](C:\\pics\\b.png)")]
+    // No target takes the link off, leaving its words (and their markup).
+    [InlineData("see [docs](https://x.org) now", 4, "docs", "", "see docs now")]
+    [InlineData("[**bold** docs](https://x.org)", 0, "bold docs", " ", "**bold** docs")]
+    [InlineData("[docs](https://x.org)", 0, "new *words*", "", "new \\*words\\*")]
+    // Off a link, nothing changes.
+    [InlineData("plain words", 2, "x", "https://x.org", "plain words")]
+    public void Editing_a_link_rewrites_only_the_link(string source, int at, string text, string target, string expected)
+    {
+        (string written, int caret) = new MdLine(source).EditLink(at, text, target);
+        Assert.Equal(expected, written);
+        // Just before the caret is the end of the link's words, going where it was told.
+        var line = new MdLine(written);
+        if (expected != source && target.Trim().Length > 0) Assert.Equal(target.Trim(), line.LinkAt(line.ToDisplay(caret) - 1)?.Target);
+    }
+
+    [Fact]
+    public void After_editing_a_link_the_caret_goes_after_it()
+    {
+        (string written, int caret) = new MdLine("see [docs](https://x.org) now").EditLink(4, "docs", "https://y.org");
+        Assert.Equal("see [docs](https://y.org)", written[..caret]);
+    }
+
+    [Theory]
+    [InlineData(@"C:\Program Files\Google\Chrome\Application\chrome.exe", "--new-window")]
+    [InlineData(@"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "--new-window")]
+    [InlineData(@"""C:\Program Files\Mozilla Firefox\firefox.exe""", "-new-window")]
+    [InlineData(@"C:\Tools\SomeBrowser.exe", null)]
+    [InlineData(null, null)]
+    public void A_middle_click_asks_the_browser_for_a_new_window(string? exe, string? expected) =>
+        Assert.Equal(expected, LinkTargets.NewWindowSwitch(exe));
+
     [Theory]
     [InlineData("a **b** [c](https://x) `d` \\* e")]
     [InlineData("see C:\\x\\y.txt and *more*")]
@@ -299,11 +368,10 @@ public sealed class MarkdownTests
     // ── Notes list ──
 
     [Fact]
-    public void A_notes_title_and_preview_read_without_markup()
+    public void A_notes_preview_reads_without_markup()
     {
         string note = "# Gift ideas\n- [ ] a **book** for Sam\n---\n```\ncode\n```\n| who | what |\n|---|---|\n| Mum | seeds |";
-        Assert.Equal("Gift ideas", NoteText.Title(note));
-        Assert.Equal("a book for Sam code who what Mum seeds", NoteText.Preview(note));
+        Assert.Equal("Gift ideas a book for Sam code who what Mum seeds", NoteText.Preview(note));
     }
 
     // ── Editing a line in place ──

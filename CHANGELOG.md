@@ -9,6 +9,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [v0.1.3] - 2026-12-15
+
+- Notes have names, typed above the note (no longer borrowed from line one)
+- New notes start at the name; Enter moves on to the words
+- Older notes arrive as "Unnamed (1)", "Unnamed (2)"... (shown faintly, as a hint)
+- Search looks in note names too
+- Click a link to edit its words or where it goes
+- Ctrl+click opens a link (clicking had other plans)
+- Middle-click opens a web link in a new browser window
+---
+
 ## [v0.1.2] - 2026-12-14
 
 - Notes are rich text now, saved quietly as markdown
