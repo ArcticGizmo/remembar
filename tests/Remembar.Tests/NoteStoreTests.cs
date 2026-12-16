@@ -45,19 +45,59 @@ public sealed class NoteStoreTests : IDisposable
     }
 
     [Fact]
-    public void Newest_puts_the_most_recently_written_first()
+    public void Editing_stamps_the_note_but_keeps_when_it_was_made()
     {
         var clock = new SteppingClock(new DateTime(2026, 12, 13, 9, 0, 0));
         NoteStore store = NoteStore.LoadFrom(FilePath, clock);
         Note first = store.Add("first", "");
-        clock.Advance(TimeSpan.FromMinutes(1));
-        Note second = store.Add("second", "");
-        clock.Advance(TimeSpan.FromMinutes(1));
+        clock.Advance(TimeSpan.FromMinutes(2));
         store.Update(first.Id, "first, edited");
 
-        Assert.Equal([first.Id, second.Id], store.Newest.Select(n => n.Id));
         Assert.Equal(new DateTime(2026, 12, 13, 9, 0, 0), store.Get(first.Id)!.CreatedUtc);
         Assert.Equal(new DateTime(2026, 12, 13, 9, 2, 0), store.Get(first.Id)!.UpdatedUtc);
+        Assert.True(NoteText.EditedSinceCreated(first));
+    }
+
+    [Fact]
+    public void Words_typed_just_after_a_note_is_made_are_not_an_edit()
+    {
+        var clock = new SteppingClock(new DateTime(2026, 12, 13, 9, 0, 0));
+        NoteStore store = NoteStore.LoadFrom(FilePath, clock);
+        Note n = store.Add("first", "");
+        clock.Advance(TimeSpan.FromSeconds(20));
+        store.Update(n.Id, "a few words");
+        Assert.False(NoteText.EditedSinceCreated(n));
+    }
+
+    [Theory]
+    [InlineData(NoteSort.Created, "c,b,a")]          // newest made first; editing a doesn't move it
+    [InlineData(NoteSort.CreatedOldest, "a,b,c")]
+    [InlineData(NoteSort.Edited, "a,c,b")]           // a was written in last
+    public void Orders_the_list_by_the_chosen_sort(NoteSort sort, string expected)
+    {
+        var clock = new SteppingClock(new DateTime(2026, 12, 13, 9, 0, 0));
+        NoteStore store = NoteStore.LoadFrom(FilePath, clock);
+        Note a = store.Add("a", "");
+        clock.Advance(TimeSpan.FromMinutes(1));
+        store.Add("b", "");
+        clock.Advance(TimeSpan.FromMinutes(1));
+        store.Add("c", "");
+        clock.Advance(TimeSpan.FromMinutes(1));
+        store.Update(a.Id, "a, edited");
+
+        Assert.Equal(expected, string.Join(",", store.Ordered(sort).Select(n => n.Name)));
+    }
+
+    [Fact]
+    public void Sorting_by_name_ignores_case_and_puts_unnamed_notes_last_by_number()
+    {
+        NoteStore store = NoteStore.LoadFrom(FilePath);
+        foreach (string? name in (string?[])["zebra", null, "Apple", null, "mango"]) store.Add(name, "x");
+        for (int i = 3; i <= 10; i++) store.Add(null, "x"); // up to "Unnamed (10)", which mustn't sort before (2)
+
+        Assert.Equal(["Apple", "mango", "zebra", "Unnamed (1)", "Unnamed (2)", "Unnamed (3)"],
+            store.Ordered(NoteSort.Name).Select(n => n.Name).Take(6));
+        Assert.Equal("Unnamed (10)", store.Ordered(NoteSort.Name).Last().Name);
     }
 
     [Fact]

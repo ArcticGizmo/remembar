@@ -18,7 +18,7 @@ public sealed class Note
 
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
 
-    /// <summary>When its text last changed; the Notes list puts the most recently written first.</summary>
+    /// <summary>When its name or text last changed.</summary>
     public DateTime UpdatedUtc { get; set; } = DateTime.UtcNow;
 }
 
@@ -47,8 +47,8 @@ public sealed class NoteStore
     /// <summary>Every note, in creation order.</summary>
     public IReadOnlyList<Note> All => _notes;
 
-    /// <summary>Every note, the most recently written first.</summary>
-    public IEnumerable<Note> Newest => _notes.OrderByDescending(n => n.UpdatedUtc).ThenByDescending(n => n.CreatedUtc);
+    /// <summary>Every note, in the order the Notes list shows them (<see cref="NoteText.Order"/>).</summary>
+    public IEnumerable<Note> Ordered(NoteSort sort) => NoteText.Order(_notes, sort);
 
     public static string DefaultPath => StateDirectory.Combine("notes.json");
 
@@ -162,6 +162,22 @@ public sealed class NoteStore
     }
 }
 
+/// <summary>The order of the Notes list, chosen there and kept in the settings.</summary>
+public enum NoteSort
+{
+    /// <summary>The newest note first, by when it was made: a note keeps its place while you write in it.</summary>
+    Created,
+
+    /// <summary>The oldest note first.</summary>
+    CreatedOldest,
+
+    /// <summary>The note written in most recently first.</summary>
+    Edited,
+
+    /// <summary>By name, A to Z; the "Unnamed (n)" ones last, in their number's order.</summary>
+    Name,
+}
+
 /// <summary>How a note reads in a list, and whether it matches a search. Pure.</summary>
 public static class NoteText
 {
@@ -179,6 +195,22 @@ public static class NoteText
 
     /// <summary>The name is one the store gave it, not one you chose.</summary>
     public static bool IsUnnamed(string? name) => UnnamedNumber(name) > 0;
+
+    /// <summary><paramref name="notes"/> in <paramref name="sort"/>'s order. Ties fall back to the newest made first, then
+    /// the id, so the order never wobbles between rebuilds.</summary>
+    public static IEnumerable<Note> Order(IEnumerable<Note> notes, NoteSort sort) => sort switch
+    {
+        NoteSort.CreatedOldest => notes.OrderBy(n => n.CreatedUtc).ThenBy(n => n.Id, StringComparer.Ordinal),
+        NoteSort.Edited => notes.OrderByDescending(n => n.UpdatedUtc).ThenByDescending(n => n.CreatedUtc).ThenBy(n => n.Id, StringComparer.Ordinal),
+        NoteSort.Name => notes.OrderBy(n => IsUnnamed(n.Name)).ThenBy(n => UnnamedNumber(n.Name))
+                              .ThenBy(n => n.Name ?? "", StringComparer.CurrentCultureIgnoreCase)
+                              .ThenByDescending(n => n.CreatedUtc).ThenBy(n => n.Id, StringComparer.Ordinal),
+        _ => notes.OrderByDescending(n => n.CreatedUtc).ThenBy(n => n.Id, StringComparer.Ordinal),
+    };
+
+    /// <summary>Whether a note has been written in since it was made: anything more than a minute later counts (a new
+    /// note's first words land a moment after it's made, and that's still its making).</summary>
+    public static bool EditedSinceCreated(Note note) => note.UpdatedUtc - note.CreatedUtc > TimeSpan.FromMinutes(1);
 
     /// <summary>Its lines run together on one line as they read (and cut short); empty for a blank note.</summary>
     public static string Preview(string text)

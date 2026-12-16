@@ -12,6 +12,8 @@ public enum ReminderKind
     Snooze,
     /// <summary>One of the task's flags is due a revisit.</summary>
     Revisit,
+    /// <summary>The task's follow-up has come: time to nudge whoever has it.</summary>
+    FollowUp,
 }
 
 /// <summary>A reminder to show now: per item, at most one about its due date (or snooze), and one per flag due a
@@ -53,6 +55,10 @@ public static class ReminderPlanner
     public static string RevisitKey(TaskFlag flag, DateTime point) =>
         $"flag|{flag.Id}|{point.ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture)}";
 
+    /// <summary>The fired-reminder key for a task's follow-up at <paramref name="point"/>; moving it re-arms it.</summary>
+    public static string FollowUpKey(DateTime point) =>
+        $"follow|{point.ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture)}";
+
     /// <summary>The fired-reminder key for <paramref name="minutesBefore"/> against <paramref name="duePoint"/>.</summary>
     public static string Key(DateTime duePoint, int minutesBefore) =>
         $"{duePoint.ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture)}|{minutesBefore}";
@@ -88,6 +94,12 @@ public static class ReminderPlanner
             }
 
             if (chosen is not null) show.Add(chosen);
+
+            if (item.FollowUpPoint(allDayTime) is { } follow && follow <= nowLocal && !item.FiredReminders.Contains(FollowUpKey(follow)))
+            {
+                record.Add((item.Id, FollowUpKey(follow)));
+                show.Add(new DueReminder(item, follow, ReminderKind.FollowUp));
+            }
 
             foreach (TaskFlag flag in item.Flags)
             {
@@ -135,6 +147,7 @@ public static class ReminderPlanner
         {
             if (item.Completed) continue;
             if (item.SnoozedUntilUtc is { } snooze) Consider(snooze.ToLocalTime());
+            if (item.FollowUpPoint(allDayTime) is { } follow && !item.FiredReminders.Contains(FollowUpKey(follow))) Consider(follow);
             foreach (TaskFlag flag in item.Flags)
             {
                 if (flag.RevisitPoint(allDayTime) is { } revisit && !item.FiredReminders.Contains(RevisitKey(flag, revisit)))

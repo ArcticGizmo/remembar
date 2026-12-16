@@ -1,5 +1,8 @@
 namespace Remembar.Todos;
 
+/// <summary>Where an action stands (<see cref="TaskViews.State"/>), most pressing first.</summary>
+public enum ActionState { Overdue, Nudge, Open, Done }
+
 /// <summary>The groups the Tasks list (and quick add) shows outstanding tasks in: what you're doing first, then the
 /// rest by when they're due.</summary>
 public enum TaskGroup { Doing, Overdue, Upcoming, Later }
@@ -46,6 +49,46 @@ public static class TaskViews
         return query.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                     .All(word => haystack.Contains(word, StringComparison.OrdinalIgnoreCase));
     }
+
+    /// <summary>What a meeting's action typed as "me: …" or "@me …" is owned by: you (stored as no owner).</summary>
+    public const string Me = "Me";
+
+    /// <summary>Yours: no one else's name on it. The list, the board, the strip and the start-up summary show only these,
+    /// unless you ask for everyone's.</summary>
+    public static bool IsMine(TodoItem item) => item.Owner is null;
+
+    /// <summary>Only your tasks, or all of them with <paramref name="everyone"/>.</summary>
+    public static IEnumerable<TodoItem> Visible(IEnumerable<TodoItem> items, bool everyone) => everyone ? items : items.Where(IsMine);
+
+    /// <summary>An action: from a meeting, or someone else's. The Actions tab lists these.</summary>
+    public static bool IsAction(TodoItem item) => item.MeetingId is not null || item.Owner is not null;
+
+    /// <summary>
+    /// Where an action stands at <paramref name="nowLocal"/>: done; overdue (past its due time, or a day past its date when
+    /// it has no time); due a nudge (its follow-up, or a flag's revisit, has come); or just open.
+    /// </summary>
+    public static ActionState State(TodoItem item, DateTime nowLocal, TimeOnly allDayTime)
+    {
+        if (item.Completed) return ActionState.Done;
+        DateOnly today = DateOnly.FromDateTime(nowLocal);
+        if (item.DueDate is { } d && (item.DueTime is { } t ? d.ToDateTime(t) < nowLocal : d < today)) return ActionState.Overdue;
+        if (item.FollowUpPoint(allDayTime) is { } f && f <= nowLocal) return ActionState.Nudge;
+        if (AnyRevisitDue(item, today)) return ActionState.Nudge;
+        return ActionState.Open;
+    }
+
+    /// <summary>The people actions belong to, for the Actions tab's filter: everyone named on one, A to Z.</summary>
+    public static List<string> Owners(IEnumerable<TodoItem> items) =>
+        items.Where(t => t.Owner is not null).Select(t => t.Owner!)
+             .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
+
+    /// <summary>The Actions tab's order: overdue, then due a nudge, then open, then done; within those, the soonest due
+    /// first (undated last), then the oldest.</summary>
+    public static IEnumerable<TodoItem> ActionOrder(IEnumerable<TodoItem> items, DateTime nowLocal, TimeOnly allDayTime) =>
+        items.OrderBy(t => State(t, nowLocal, allDayTime))
+             .ThenBy(t => t.DueDate is null)
+             .ThenBy(t => t.DuePoint(allDayTime) ?? DateTime.MaxValue)
+             .ThenBy(t => t.CreatedUtc);
 
     /// <summary>True when a flag's revisit date has arrived (today or earlier).</summary>
     public static bool RevisitDue(TaskFlag flag, DateOnly today) => flag.RevisitDate is { } d && d <= today;

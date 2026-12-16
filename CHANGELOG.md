@@ -7,6 +7,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- Notes stay where you put them: sorted newest first by default, no longer by whatever you touched last
+- Sort notes by newest, oldest, last edited or name (it remembers)
+- Each note says when it was made and when it was last edited
+- A Meetings tab for minutes: title, when, who came, what was said
+- Meeting actions belong to someone: "Priya: check the numbers friday nudge wed" is Priya's, due Friday, chase on Wednesday
+- An Actions tab: who has what, grouped by person, overdue in red and due-a-nudge in amber
+- Tasks can be someone else's, and have a follow-up date that reminds you to nudge them
+- Other people's tasks stay off your list, board and strip (tick "Everyone's" to see them anyway)
+- Attendees from earlier meetings are suggested as you type
+- Meetings show on the calendar, and an action links back to the meeting it came from
+
 ---
 
 ## [v0.1.3] - 2026-12-15

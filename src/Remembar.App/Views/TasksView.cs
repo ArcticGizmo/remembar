@@ -22,6 +22,7 @@ internal sealed class TasksView : DockPanel
     private readonly Action<string> _open;
     private readonly StackPanel _list = new() { Margin = new Thickness(0, 4, 0, 16) };
     private readonly CheckBox _showDone;
+    private readonly CheckBox _everyone;
     private string _query = "";
     private string? _highlight;
 
@@ -35,7 +36,20 @@ internal sealed class TasksView : DockPanel
         // Done tasks live in the same list, hidden by default (search finds them regardless).
         _showDone = new CheckBox { Content = "Show done", VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
         _showDone.IsCheckedChanged += (_, _) => Rebuild();
-        var top = new Border { Margin = new Thickness(0, 10, 0, 0), Child = _showDone };
+        // Other people's tasks (meeting actions) are off your list unless asked for; the board follows the same choice.
+        _everyone = new CheckBox { Content = "Everyone's", IsChecked = shell.Settings.ShowEveryonesTasks, VerticalAlignment = VerticalAlignment.Center };
+        ToolTip.SetTip(_everyone, "Show tasks that are someone else's (actions from meetings) as well as yours");
+        _everyone.IsCheckedChanged += (_, _) =>
+        {
+            if (_shell.Settings.ShowEveryonesTasks == (_everyone.IsChecked == true)) return;
+            _shell.Settings.ShowEveryonesTasks = _everyone.IsChecked == true;
+            _shell.SaveSettings(); // SettingsChanged rebuilds this and the board
+        };
+        var top = new Border
+        {
+            Margin = new Thickness(0, 10, 0, 0),
+            Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, HorizontalAlignment = HorizontalAlignment.Right, Children = { _everyone, _showDone } },
+        };
         SetDock(top, Dock.Top);
         Children.Add(top);
         Children.Add(new ScrollViewer
@@ -71,6 +85,9 @@ internal sealed class TasksView : DockPanel
 
     public void Refresh() => Rebuild();
 
+    /// <summary>Headless render only: flips "Everyone's".</summary>
+    internal void PoseEveryone(bool show) => _everyone.IsChecked = show;
+
     /// <summary>Headless render only: flips "Show done".</summary>
     internal void PoseShowDone(bool show) => _showDone.IsChecked = show;
 
@@ -80,9 +97,12 @@ internal sealed class TasksView : DockPanel
         DateTime now = DateTime.Now;
         DateOnly today = DateOnly.FromDateTime(now);
         bool searching = _query.Length > 0;
-        var rows = TaskViews.Grouped(_shell.Store.All.Where(t => TaskViews.Matches(t, _query)), now, s.DefaultReminderMinutes, s.AllDayReminderTime);
+        if (_everyone.IsChecked != s.ShowEveryonesTasks) _everyone.IsChecked = s.ShowEveryonesTasks; // changed in another window
+        // A search finds everyone's, as it finds done ones.
+        List<TodoItem> visible = TaskViews.Visible(_shell.Store.All, s.ShowEveryonesTasks || searching).ToList();
+        var rows = TaskViews.Grouped(visible.Where(t => TaskViews.Matches(t, _query)), now, s.DefaultReminderMinutes, s.AllDayReminderTime);
         List<TodoItem> done = _showDone.IsChecked == true || searching
-            ? _shell.Store.All.Where(t => t.Completed && TaskViews.Matches(t, _query)).OrderByDescending(t => t.CompletedUtc).ToList()
+            ? visible.Where(t => t.Completed && TaskViews.Matches(t, _query)).OrderByDescending(t => t.CompletedUtc).ToList()
             : [];
 
         _list.Children.Clear();
@@ -132,6 +152,7 @@ internal sealed class TasksView : DockPanel
             Margin = new Thickness(12, 0),
         };
         var trailing = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
+        if (Ui.OwnerBadge(item) is { } owner) trailing.Children.Add(owner);
         if (Ui.FlagBadges(item, today) is { } flags) trailing.Children.Add(flags);
         if (Ui.NotesBadge(item, 13) is { } notes) trailing.Children.Add(notes);
         if (item.ReminderMinutes is not null) trailing.Children.Add(Ui.Icon(Icons.Bell, 13, ThemeTokens.TextFaint));

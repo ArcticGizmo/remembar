@@ -33,4 +33,34 @@ public static class CalendarMonth
                     .ThenBy(t => t.DueTime ?? TimeOnly.MinValue)
                     .ThenBy(t => t.Title, StringComparer.CurrentCultureIgnoreCase)
                     .ToList());
+
+    /// <summary>
+    /// The tasks and meetings on each day from <paramref name="from"/> to <paramref name="to"/>, keyed by date. Within a
+    /// day, done tasks go last; the rest run untimed first, then by time, a meeting before a task at the same time (it's
+    /// what you'll be in), then by title. Done tasks only with
+    /// <paramref name="includeDone"/>; tasks with no due date never appear.
+    /// </summary>
+    public static Dictionary<DateOnly, List<CalendarEntry>> Entries(IEnumerable<TodoItem> tasks, IEnumerable<Meetings.Meeting> meetings,
+        DateOnly from, DateOnly to, bool includeDone)
+    {
+        IEnumerable<CalendarEntry> all =
+            tasks.Where(t => t.DueDate is { } d && d >= from && d <= to && (includeDone || !t.Completed))
+                 .Select(t => new CalendarEntry(t.DueDate!.Value, t, null))
+                 .Concat(meetings.Where(m => m.Date >= from && m.Date <= to).Select(m => new CalendarEntry(m.Date, null, m)));
+        return all.GroupBy(e => e.Date).ToDictionary(g => g.Key, g => g
+            .OrderBy(e => e.Task?.Completed == true)
+            .ThenBy(e => e.Time is not null)
+            .ThenBy(e => e.Time ?? TimeOnly.MinValue)
+            .ThenBy(e => e.Meeting is null)
+            .ThenBy(e => e.Title, StringComparer.CurrentCultureIgnoreCase)
+            .ToList());
+    }
+}
+
+/// <summary>One thing on a calendar day: a task due then, or a meeting held then (exactly one of the two).</summary>
+public sealed record CalendarEntry(DateOnly Date, TodoItem? Task, Meetings.Meeting? Meeting)
+{
+    public TimeOnly? Time => Task is not null ? Task.DueTime : Meeting!.Time;
+
+    public string Title => Task is not null ? Task.Title : Meetings.MeetingText.Title(Meeting!);
 }

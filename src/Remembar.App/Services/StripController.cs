@@ -113,7 +113,7 @@ internal sealed class StripController : IDisposable
     {
         if (_strip is null) return;
         var s = _shell.Settings;
-        _strip.SetCounts(TodoBuckets.Count(_shell.Store.All, DateTime.Now, s.DefaultReminderMinutes, s.AllDayReminderTime));
+        _strip.SetCounts(TodoBuckets.Count(_shell.Store.All.Where(TaskViews.IsMine), DateTime.Now, s.DefaultReminderMinutes, s.AllDayReminderTime));
     }
 
     /// <summary>Shows the summary card beside the strip. Returns false when the strip isn't showing (the caller then
@@ -313,7 +313,7 @@ internal sealed class StripController : IDisposable
                 Item("Show today's summary", () =>
                 {
                     var s = _shell.Settings;
-                    ShowDigest(Digest.Build(_shell.Store.All, DateTime.Now, s.DefaultReminderMinutes, s.AllDayReminderTime));
+                    ShowDigest(Digest.Build(_shell.Store.All.Where(TaskViews.IsMine), DateTime.Now, s.DefaultReminderMinutes, s.AllDayReminderTime));
                 }),
                 new Separator(),
                 Item("Settings…", () => _shell.OpenWindow(MainPage.Settings)),

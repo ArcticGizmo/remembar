@@ -12,8 +12,9 @@ using Remembar.Notes;
 namespace Remembar.App.Views;
 
 /// <summary>
-/// The Notes tab: things that came to mind, apart from the tasks. The notes run down the left, the most recently written
-/// first, each as its name and a glimpse of what it says; the one picked is open on the right, its name above and its
+/// The Notes tab: things that came to mind, apart from the tasks. The notes run down the left in the order picked above
+/// them (newest made first, unless you choose otherwise; kept in the settings), each as its name, a glimpse of what it
+/// says, and when it was made and last edited; the one picked is open on the right, its name above and its
 /// words below, as markdown shown as it reads (<see cref="MarkdownEditor"/>: boxes to tick, links to pages and files).
 /// The name and the words save as you type (a moment after you stop, and whenever you leave the note), so there's
 /// nothing to commit; a name is never blanked (cleared, it goes back to what it was). A new note (the title bar's "New
@@ -29,6 +30,8 @@ internal sealed class NotesView : Panel
     private readonly ModalHost _modal;
     private readonly StackPanel _list = new() { Margin = new Thickness(6, 0, 6, 12) };
     private readonly TextBlock _count;
+    private readonly Button _sortButton;
+    private readonly TextBlock _sortLabel;
     private readonly Panel _right = new();
     private readonly Control _editorPane;
     private readonly Control _emptyPane;
@@ -50,13 +53,37 @@ internal sealed class NotesView : Panel
 
         // ── The list ──
         _count = new TextBlock { FontSize = 12, Foreground = Ui.Brush(ThemeTokens.TextMuted), VerticalAlignment = VerticalAlignment.Center };
-        var header = new StackPanel
+        var title = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 8,
-            Margin = new Thickness(16, 14, 16, 8),
+            VerticalAlignment = VerticalAlignment.Center,
             Children = { Ui.Icon(Icons.NoteEdit, 14, ThemeTokens.Accent), Ui.Caption("Notes", new Thickness(0)), _count },
         };
+        _sortLabel = new TextBlock { FontSize = 12, Foreground = Ui.Brush(ThemeTokens.TextMuted), VerticalAlignment = VerticalAlignment.Center };
+        _sortButton = new Button
+        {
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 4,
+                Children = { Ui.Icon(Icons.Sort, 14), _sortLabel },
+            },
+            Padding = new Thickness(6, 3),
+            Background = Brushes.Transparent, // as Ui.IconButton: flat at rest, Fluent's hover over it
+            BorderThickness = new Thickness(0),
+            Cursor = new Cursor(StandardCursorType.Hand),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        ToolTip.SetTip(_sortButton, "Sort notes");
+        _sortButton.Click += (_, _) => SortMenu().ShowAt(_sortButton);
+        var header = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            Margin = new Thickness(16, 10, 10, 6),
+            Children = { title, _sortButton },
+        };
+        Grid.SetColumn(_sortButton, 1);
         var left = new DockPanel { Background = Ui.Brush(ThemeTokens.SurfaceSunken) };
         DockPanel.SetDock(header, Dock.Top);
         left.Children.Add(header);
@@ -138,8 +165,9 @@ internal sealed class NotesView : Panel
         _modal = new ModalHost(split);
         Children.Add(_modal);
 
-        _selectedId = _shell.Notes.Newest.FirstOrDefault()?.Id;
+        _selectedId = Ordered().FirstOrDefault()?.Id;
         _shell.Notes.Changed += OnStoreChanged;
+        UpdateSortLabel();
         ShowSelected(focus: false);
         RebuildList();
     }
@@ -156,7 +184,7 @@ internal sealed class NotesView : Panel
         _query = query.Trim();
         // The open note follows the search to its first match, unless it matches itself (or is being written).
         if (!_draft && _query.Length > 0 && (_selectedId is null || _shell.Notes.Get(_selectedId) is not { } open || !NoteText.Matches(open, _query))
-            && _shell.Notes.Newest.FirstOrDefault(n => NoteText.Matches(n, _query)) is { } first)
+            && Ordered().FirstOrDefault(n => NoteText.Matches(n, _query)) is { } first)
         {
             LeaveCurrent();
             _selectedId = first.Id;
@@ -184,7 +212,7 @@ internal sealed class NotesView : Panel
         if (_draft || _selectedId is null)
         {
             _draft = false;
-            _selectedId = _shell.Notes.Newest.FirstOrDefault()?.Id;
+            _selectedId = Ordered().FirstOrDefault()?.Id;
             ShowSelected(focus: false);
             RebuildList();
         }
@@ -212,6 +240,9 @@ internal sealed class NotesView : Panel
 
     /// <summary>Headless render only: edits a line of the open note.</summary>
     internal void PoseEdit(int line, int col) => _editor.PoseEdit(line, col);
+
+    /// <summary>Headless render only: sorts the list as the menu would.</summary>
+    internal void PoseSort(NoteSort sort) => SetSort(sort);
 
     /// <summary>Headless render only: opens the delete prompt.</summary>
     internal void PoseDelete() => AskDelete();
@@ -280,7 +311,9 @@ internal sealed class NotesView : Panel
     }
 
     private void UpdateStamp(Note? note) =>
-        _stamp.Text = note is null ? "New note" : $"Edited {ItemEditor.Stamp(note.UpdatedUtc)}";
+        _stamp.Text = note is null ? "New note"
+            : NoteText.EditedSinceCreated(note) ? $"Created {ItemEditor.Stamp(note.CreatedUtc)}  ·  Edited {ItemEditor.Stamp(note.UpdatedUtc)}"
+            : $"Created {ItemEditor.Stamp(note.CreatedUtc)}";
 
     // ── Saving ──
 
@@ -321,8 +354,8 @@ internal sealed class NotesView : Panel
         Note? note = _selectedId is null ? null : _shell.Notes.Get(_selectedId);
         if (_selectedId is not null && note is null && !_draft)
         {
-            // Deleted (here, or in another window): open the newest that's left.
-            _selectedId = _shell.Notes.Newest.FirstOrDefault()?.Id;
+            // Deleted (here, or in another window): open the first that's left.
+            _selectedId = Ordered().FirstOrDefault()?.Id;
             ShowSelected(focus: false);
         }
         else if (note is not null)
@@ -360,22 +393,60 @@ internal sealed class NotesView : Panel
     {
         _selectedId = null;
         _shell.Notes.Delete(id);
-        _selectedId = _shell.Notes.Newest.FirstOrDefault()?.Id; // the newest that's left
+        _selectedId = Ordered().FirstOrDefault()?.Id; // the first that's left, in the list's order
         ShowSelected(focus: false);
         RebuildList();
     }
+
+    // ── Sorting ──
+
+    private IEnumerable<Note> Ordered() => _shell.Notes.Ordered(_shell.Settings.NoteSort);
+
+    private static string SortName(NoteSort sort) => sort switch
+    {
+        NoteSort.CreatedOldest => "Oldest first",
+        NoteSort.Edited => "Last edited",
+        NoteSort.Name => "Name",
+        _ => "Newest first",
+    };
+
+    private MenuFlyout SortMenu()
+    {
+        var menu = new MenuFlyout { Placement = Avalonia.Controls.PlacementMode.BottomEdgeAlignedRight };
+        foreach (NoteSort sort in (NoteSort[])[NoteSort.Created, NoteSort.CreatedOldest, NoteSort.Edited, NoteSort.Name])
+        {
+            bool current = sort == _shell.Settings.NoteSort;
+            PathIcon tick = Ui.Icon(Icons.Check, 14, ThemeTokens.Accent);
+            tick.Opacity = current ? 1 : 0;
+            var item = new MenuItem { Header = SortName(sort), Icon = tick };
+            item.Click += (_, _) => SetSort(sort);
+            menu.Items.Add(item);
+        }
+        return menu;
+    }
+
+    private void SetSort(NoteSort sort)
+    {
+        if (_shell.Settings.NoteSort == sort) return;
+        _shell.Settings.NoteSort = sort;
+        _shell.SaveSettings();
+        UpdateSortLabel();
+        RebuildList();
+    }
+
+    private void UpdateSortLabel() => _sortLabel.Text = SortName(_shell.Settings.NoteSort);
 
     // ── The list ──
 
     private void RebuildList()
     {
-        List<Note> notes = _shell.Notes.Newest.Where(n => NoteText.Matches(n, _query)).ToList();
+        List<Note> notes = Ordered().Where(n => NoteText.Matches(n, _query)).ToList();
         int total = _shell.Notes.All.Count;
         _count.Text = total == 0 ? "" : total.ToString(CultureInfo.CurrentCulture);
         _list.Children.Clear();
         if (_draft) _list.Children.Add(Row(null, "New note", "", "", selected: true));
         foreach (Note n in notes)
-            _list.Children.Add(Row(n.Id, n.Name ?? "", NoteText.Preview(n.Text), ListStamp(n.UpdatedUtc), selected: !_draft && n.Id == _selectedId));
+            _list.Children.Add(Row(n.Id, n.Name ?? "", NoteText.Preview(n.Text), Stamps(n), selected: !_draft && n.Id == _selectedId));
         if (notes.Count == 0 && !_draft)
         {
             TextBlock empty = Ui.Muted(_query.Length > 0 ? $"No note matches “{_query}”." : "No notes yet.", 12);
@@ -395,12 +466,11 @@ internal sealed class NotesView : Panel
             Foreground = Ui.Brush(faint ? ThemeTokens.TextMuted : ThemeTokens.TextPrimary),
             FontStyle = faint ? FontStyle.Italic : FontStyle.Normal,
         };
-        var when = new TextBlock { Text = stamp, FontSize = 11.5, Foreground = Ui.Brush(ThemeTokens.TextFaint), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
-        var top = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { titleText, when } };
-        Grid.SetColumn(when, 1);
-        var body = new StackPanel { Spacing = 2, Children = { top } };
+        var body = new StackPanel { Spacing = 2, Children = { titleText } };
         if (preview.Length > 0)
             body.Children.Add(new TextBlock { Text = preview, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = Ui.Brush(ThemeTokens.TextMuted) });
+        if (stamp.Length > 0)
+            body.Children.Add(new TextBlock { Text = stamp, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = Ui.Brush(ThemeTokens.TextFaint), Margin = new Thickness(0, 1, 0, 0) });
 
         var row = new Border
         {
@@ -421,6 +491,10 @@ internal sealed class NotesView : Panel
         };
         return row;
     }
+
+    // A card's dates: "Created 3 Dec · Edited 3:10 pm", or just when it was made if it hasn't been touched since.
+    private static string Stamps(Note n) =>
+        NoteText.EditedSinceCreated(n) ? $"Created {ListStamp(n.CreatedUtc)}  ·  Edited {ListStamp(n.UpdatedUtc)}" : $"Created {ListStamp(n.CreatedUtc)}";
 
     // "3:10 pm" today, "Yesterday", a weekday this week, else the date.
     private static string ListStamp(DateTime utc)

@@ -91,12 +91,19 @@ public sealed class TodoStore
             item.Waiting = null;
         }
         foreach (TaskFlag flag in item.Flags) if (flag.RevisitDate is null) flag.RevisitTime = null;
+        if (item.FollowUpDate is null) item.FollowUpTime = null;
+        // Yours is no name: blank, or "me" (as typed in a meeting's action), is yours.
+        item.Owner = string.IsNullOrWhiteSpace(item.Owner) || item.Owner.Trim().Equals(TaskViews.Me, StringComparison.OrdinalIgnoreCase)
+            ? null : item.Owner.Trim();
+        if (string.IsNullOrEmpty(item.MeetingId)) item.MeetingId = null;
         if (item.Completed && item.Stage != TaskStage.Done) item.Stage = TaskStage.Done;
         else if (!item.Completed && item.Stage == TaskStage.Done) item.Stage = TaskStage.Todo;
     }
 
-    /// <summary>Adds a new item and saves. Returns it.</summary>
-    public TodoItem Add(string title, DateOnly? dueDate = null, TimeOnly? dueTime = null, string notes = "")
+    /// <summary>Adds a new item and saves. Returns it. A meeting's action names its <paramref name="meetingId"/>, and
+    /// someone else's its <paramref name="owner"/>.</summary>
+    public TodoItem Add(string title, DateOnly? dueDate = null, TimeOnly? dueTime = null, string notes = "",
+        string? owner = null, string? meetingId = null, DateOnly? followUpDate = null, TimeOnly? followUpTime = null)
     {
         DateTime now = _clock.GetUtcNow().UtcDateTime;
         var item = new TodoItem
@@ -105,10 +112,15 @@ public sealed class TodoStore
             Notes = notes,
             DueDate = dueDate,
             DueTime = dueDate is null ? null : dueTime,
+            Owner = owner,
+            MeetingId = meetingId,
+            FollowUpDate = followUpDate,
+            FollowUpTime = followUpDate is null ? null : followUpTime,
             CreatedUtc = now,
             UpdatedUtc = now,
             History = [new TaskEvent { AtUtc = now, Kind = TaskHistory.Created }],
         };
+        Normalise(item);
         _items.Add(item);
         Commit();
         return item;

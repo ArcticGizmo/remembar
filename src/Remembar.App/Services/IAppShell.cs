@@ -6,7 +6,7 @@ namespace Remembar.App.Services;
 
 /// <summary>The pages of the main window.</summary>
 /// <remarks>In tab order, left to right, with Settings last: page transitions slide by this order.</remarks>
-public enum MainPage { Tasks, Kanban, Calendar, Notes, Settings }
+public enum MainPage { Tasks, Kanban, Calendar, Meetings, Actions, Notes, Settings }
 
 /// <summary>
 /// What the windows need from the app: the shared store and settings, and the app-wide actions (apply settings,
@@ -16,6 +16,9 @@ public enum MainPage { Tasks, Kanban, Calendar, Notes, Settings }
 internal interface IAppShell
 {
     TodoStore Store { get; }
+
+    /// <summary>The meetings (the Meetings tab): minutes, whose actions are tasks in <see cref="Store"/>.</summary>
+    Remembar.Meetings.MeetingStore Meetings { get; }
 
     /// <summary>The notes (the Notes tab): free text, apart from the tasks.</summary>
     Remembar.Notes.NoteStore Notes { get; }

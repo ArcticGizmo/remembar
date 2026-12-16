@@ -21,11 +21,14 @@ namespace Remembar.App.Views;
 /// so leaving the box untouched never moves a date (a past date shown without its year would otherwise roll forward).
 /// <para><b>Timed</b> (a flag's revisit): it always has a time, being a reminder. A date alone takes the all-day time
 /// (the start of your day), and the picker offers no "All day".</para>
+/// <para><b>Required</b> (a meeting's day): it can't be emptied: no clear button, no "No date", and an empty box reads
+/// as a date it can't read, so leaving it puts the date back.</para>
 /// </remarks>
 internal sealed class DueField : StackPanel
 {
     private readonly TimeOnly _allDayTime;
     private readonly bool _timed;
+    private readonly bool _required;
     private readonly Action<DateOnly?, TimeOnly?> _changed;
     private readonly TextBox _box;
     private readonly TextBlock _hint;
@@ -37,9 +40,11 @@ internal sealed class DueField : StackPanel
     private string _shown = "";
 
     public DueField(DateOnly? date, TimeOnly? time, TimeOnly allDayTime, Action<DateOnly?, TimeOnly?> changed,
-                    string placeholder = "No due date. Type “tomorrow 3pm”, “next friday”, “14 dec”…", bool timed = false)
+                    string placeholder = "No due date. Type “tomorrow 3pm”, “next friday”, “14 dec”…", bool timed = false,
+                    bool required = false)
     {
         _timed = timed;
+        _required = required;
         _allDayTime = allDayTime;
         _date = date;
         _time = date is null ? null : timed ? time ?? allDayTime : time;
@@ -75,7 +80,12 @@ internal sealed class DueField : StackPanel
             HorizontalAlignment = HorizontalAlignment.Left,
         };
         _box.GotFocus += (_, _) => frame.BorderBrush = Ui.Brush(ThemeTokens.Accent);
-        _box.LostFocus += (_, _) => { frame.BorderBrush = Ui.Brush(ThemeTokens.Border); Commit(); };
+        _box.LostFocus += (_, _) =>
+        {
+            frame.BorderBrush = Ui.Brush(ThemeTokens.Border);
+            Commit();
+            if (_required && (_box.Text ?? "") != _shown && Read(_box.Text ?? "", out _) is null) Show(); // can't be left unread
+        };
         _box.TextChanged += (_, _) => Preview();
         _box.KeyDown += (_, e) =>
         {
@@ -95,7 +105,7 @@ internal sealed class DueField : StackPanel
             ? DueFormat.Due(d, _time, DateOnly.FromDateTime(DateTime.Now), CultureInfo.CurrentCulture) + (_time is null ? " · all day" : "")
             : "";
         _box.Text = _shown;
-        _clear.IsVisible = _date is not null;
+        _clear.IsVisible = _date is not null && !_required;
         _hint.Text = "";
         _hint.IsVisible = false;
     }
@@ -103,7 +113,8 @@ internal sealed class DueField : StackPanel
     private ParsedDue? Read(string text, out bool cleared)
     {
         string t = text.Trim();
-        cleared = t.Length == 0 || t.Equals("none", StringComparison.OrdinalIgnoreCase) || t.Equals("no date", StringComparison.OrdinalIgnoreCase);
+        cleared = !_required && (t.Length == 0 || t.Equals("none", StringComparison.OrdinalIgnoreCase) || t.Equals("no date", StringComparison.OrdinalIgnoreCase));
+        if (_required && t.Length == 0) return null;
         return cleared ? null : DueParser.Parse(t, DateTime.Now, CultureInfo.CurrentCulture).Due;
     }
 
@@ -199,6 +210,7 @@ internal sealed class DueField : StackPanel
                 Quick("No date", () => Set(null, null)),
             },
         };
+        if (_required) quick.Children.RemoveAt(quick.Children.Count - 1); // no "No date"
 
         _flyout.Content = new StackPanel
         {

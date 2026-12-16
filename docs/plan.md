@@ -212,6 +212,16 @@ tests/Remembar.Tests           xUnit over Core and the CLI
   button shows the raw markdown. Task notes now save as you type, a run of typing folding into one Activity entry.
   Built in-house rather than on a web editor or a markdown package (2026-12-14): a WebView would escape the headless
   renders and sit over the in-window dialogs, and the Avalonia options were paid or not ready.
+- **Meetings, and notes kept in order:** built (2026-12-15), between M5 and M6. A Meetings tab: minutes with a title,
+  a day and optional time, attendees (suggested from earlier meetings) and markdown minutes, in `meetings.json`
+  (`MeetingStore`). Actions are tasks with a `MeetingId`, an `Owner` (null is yours) and an optional follow-up date
+  (its own reminder, "Nudge Priya"); other people's stay off your list, board and strip unless "Everyone's" is on. An
+  Actions tab shows every action by whose it is, overdue and due-a-nudge first. (2026-12-16: a separate action model
+  was tried in between, then dropped on the user's call: it duplicated what tasks already do.) Meetings show on the
+  Calendar. Meetings are app
+  only for now (not on the control pipe); tasks carry `owner` and `followUp` in `list --json`. Recurring meetings were left out on purpose. The Notes list sorts
+  by newest made (the default), oldest, last edited or name, kept in the settings, and each card says when it was made
+  and edited.
 - **M6 Perch integration:** started (2026-12-13). Perch's first slice is its plan, `perch/docs/remembar-integration-plan.md`:
   a one-line strip in perch's overlay (the logo, then this strip's controls), fed by perch's own `watch` connection
   to the control pipe (not the CLI), with two new pipe commands for its buttons, `quick-add` and `note`. A dev perch

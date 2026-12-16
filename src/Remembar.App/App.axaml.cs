@@ -29,6 +29,7 @@ public sealed class App : Application, IAppShell
     private AppSettings _settings = new();
     private TodoStore? _store;
     private Remembar.Notes.NoteStore? _notes;
+    private Remembar.Meetings.MeetingStore? _meetings;
     private INotifier? _notifier;
     private IStartupManager? _startup;
     private IGlobalHotkey? _hotkey;
@@ -96,6 +97,7 @@ public sealed class App : Application, IAppShell
 
         _store = TodoStore.Load();
         _notes = Remembar.Notes.NoteStore.Load();
+        _meetings = Remembar.Meetings.MeetingStore.Load();
         _sessions = new ClaudeSessionsService(this, PlatformServices.CreateProcessProbe(), PlatformServices.CreateClaudeLauncher(),
             PlatformServices.CreatePerch());
         _notifier = PlatformServices.CreateNotifier();
@@ -155,6 +157,7 @@ public sealed class App : Application, IAppShell
 
     TodoStore IAppShell.Store => _store!;
     Remembar.Notes.NoteStore IAppShell.Notes => _notes!;
+    Remembar.Meetings.MeetingStore IAppShell.Meetings => _meetings!;
     AppSettings IAppShell.Settings => _settings;
     IStartupManager IAppShell.Startup => _startup!;
     string IAppShell.DataFolder => StateDirectory.Path;
@@ -352,7 +355,7 @@ public sealed class App : Application, IAppShell
     private void ShowSummary(bool startup)
     {
         if (_store is null || _reminders is null) return;
-        Digest digest = Digest.Build(_store.All, DateTime.Now, _settings.DefaultReminderMinutes, _settings.AllDayReminderTime);
+        Digest digest = Digest.Build(_store.All.Where(TaskViews.IsMine), DateTime.Now, _settings.DefaultReminderMinutes, _settings.AllDayReminderTime);
         if (startup && digest.IsEmpty) return;
         if (_strip?.ShowDigest(digest) == true) return;
         if (digest.IsEmpty) _notifier?.ShowInfo("Nothing due", "No overdue, due-today or coming-up tasks.", tag: ReminderService.DigestTag);
@@ -363,7 +366,7 @@ public sealed class App : Application, IAppShell
     private void OnTick()
     {
         if (_store is null) return;
-        BucketCounts c = TodoBuckets.Count(_store.All, DateTime.Now, _settings.DefaultReminderMinutes, _settings.AllDayReminderTime);
+        BucketCounts c = TodoBuckets.Count(_store.All.Where(TaskViews.IsMine), DateTime.Now, _settings.DefaultReminderMinutes, _settings.AllDayReminderTime);
         if (_tray is not null)
         {
             _tray.ToolTipText = c.Total == 0

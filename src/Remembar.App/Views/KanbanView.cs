@@ -136,7 +136,8 @@ internal sealed class KanbanView : Grid
         var s = _shell.Settings;
         DateTime now = DateTime.Now;
         DateOnly today = DateOnly.FromDateTime(now);
-        var items = _shell.Store.All.Where(t => TaskViews.Matches(t, _query)).ToList();
+        // Yours, unless the list's "Everyone's" is on (or you're searching).
+        var items = TaskViews.Visible(_shell.Store.All, s.ShowEveryonesTasks || _query.Length > 0).Where(t => TaskViews.Matches(t, _query)).ToList();
 
         foreach ((TaskStage stage, _, _, _) in Columns)
         {
@@ -192,6 +193,7 @@ internal sealed class KanbanView : Grid
                 },
             });
         }
+        if (Ui.OwnerBadge(item, 11) is { } owner) meta.Children.Add(owner);
         if (Ui.NotesBadge(item, 12) is { } notes) meta.Children.Add(notes);
         if (item.ReminderMinutes is not null && !done) meta.Children.Add(Ui.Icon(Icons.Bell, 12, ThemeTokens.TextFaint));
 

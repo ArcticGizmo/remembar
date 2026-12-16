@@ -344,7 +344,7 @@ internal sealed class QuickAddWindow : Window
         DateOnly today = DateOnly.FromDateTime(now);
         string? selectedId = _selected >= 0 && _selected < _rows.Count ? _rows[_selected].Item.Id : null;
 
-        _rows = TaskViews.Grouped(_shell.Store.All, now, s.DefaultReminderMinutes, s.AllDayReminderTime);
+        _rows = TaskViews.Grouped(_shell.Store.All.Where(TaskViews.IsMine), now, s.DefaultReminderMinutes, s.AllDayReminderTime);
         _list.Children.Clear();
         _rowViews.Clear();
 
@@ -377,7 +377,7 @@ internal sealed class QuickAddWindow : Window
         _selected = focusId is null ? -1 : _rows.FindIndex(r => r.Item.Id == focusId);
         PaintSelection();
 
-        BucketCounts c = TodoBuckets.Count(_shell.Store.All, now, s.DefaultReminderMinutes, s.AllDayReminderTime);
+        BucketCounts c = TodoBuckets.Count(_shell.Store.All.Where(TaskViews.IsMine), now, s.DefaultReminderMinutes, s.AllDayReminderTime);
         _counts.Text = c.Total == 0 ? "" : $"{c.Overdue} overdue · {c.Upcoming} coming up · {c.Other} later";
     }
 
