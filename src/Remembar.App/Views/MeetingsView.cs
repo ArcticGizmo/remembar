@@ -21,10 +21,10 @@ namespace Remembar.App.Views;
 /// </summary>
 /// <remarks>
 /// <para>Actions are tasks (<see cref="TodoItem.MeetingId"/> points here), most of them someone else's
-/// (<see cref="TodoItem.Owner"/>), which keeps them off your own list while still reminding you. Each is typed in the box
-/// under them and read by <see cref="MeetingText.ParseAction"/>: "Priya: check the numbers friday nudge wed" is Priya's,
-/// due Friday, with a follow-up on Wednesday ("@name" works for anyone, "@me" or no name is yours). Its owner chip
-/// changes whose it is; a click opens the task, for its dates and notes. They're all on the Actions tab too.</para>
+/// (<see cref="TodoItem.Owners"/>), which keeps them off your own list while still reminding you. Each is typed in the
+/// box under them and read by <see cref="TaskEntry.Parse"/>: "Priya: check the numbers friday nudge wed" is Priya's,
+/// due Friday, with a follow-up on Wednesday ("Priya and Sam: …", "@name" for anyone, no name is yours). Its chat heads
+/// change who's on it; a click opens the task, for its dates and notes. The Tasks list's chips show them by person.</para>
 /// <para>The title and minutes save as you type (a moment after you stop, and whenever you leave); the date and people at
 /// once. A new meeting (the title bar's "New meeting" or Ctrl+N) starts now, with the cursor in its title; one left with
 /// nothing in it goes away on its own. Deleting one asks first; its actions stay, as tasks. The title bar's search
@@ -499,13 +499,16 @@ internal sealed class MeetingsView : Panel
 
     private bool HasActions(string meetingId) => _shell.Store.All.Any(t => t.MeetingId == meetingId);
 
+    // Who "Name:" can name: the meeting's people first, then everyone with a task.
+    private List<string> Known(Meeting m) => [.. m.Attendees, .. TaskViews.People(_shell.Store.All)];
+
     private void PreviewAction()
     {
         string text = (_actionBox.Text ?? "").Trim();
         if (text.Length == 0 || Selected() is not { } m) { _actionHint.IsVisible = false; return; }
-        ParsedAction p = MeetingText.ParseAction(text, m.Attendees, DateTime.Now, CultureInfo.CurrentCulture);
+        ParsedEntry p = TaskEntry.Parse(text, Known(m), DateTime.Now, CultureInfo.CurrentCulture);
         DateOnly today = DateOnly.FromDateTime(DateTime.Now);
-        var parts = new List<string> { $"→ “{p.Text}”", p.Owner is null or TaskViews.Me ? "yours" : $"{p.Owner}'s" };
+        var parts = new List<string> { $"→ “{p.Title}”", p.Owners.Count == 0 ? "yours" : $"for {TaskViews.OwnersText(p.Owners)}" };
         if (p.Due is { } due) parts.Add("due " + DueFormat.Due(due.Date, due.Time, today, CultureInfo.CurrentCulture));
         if (p.FollowUp is { } follow) parts.Add("follow up " + DueFormat.Due(follow.Date, follow.Time, today, CultureInfo.CurrentCulture));
         _actionHint.Text = string.Join(", ", parts) + " · Enter to add";
@@ -518,8 +521,8 @@ internal sealed class MeetingsView : Panel
         string text = (_actionBox.Text ?? "").Trim();
         if (text.Length == 0 || Selected() is not { } m) return;
         Flush(); // a meeting with only an action in it is still a meeting worth keeping
-        ParsedAction p = MeetingText.ParseAction(text, m.Attendees, DateTime.Now, CultureInfo.CurrentCulture);
-        _shell.Store.Add(p.Text, p.Due?.Date, p.Due?.Time, owner: p.Owner, meetingId: m.Id,
+        ParsedEntry p = TaskEntry.Parse(text, Known(m), DateTime.Now, CultureInfo.CurrentCulture);
+        _shell.Store.Add(p.Title, p.Due?.Date, p.Due?.Time, owners: p.Owners, meetingId: m.Id,
             followUpDate: p.FollowUp?.Date, followUpTime: p.FollowUp?.Time);
         _actionBox.Text = "";
     }
@@ -538,7 +541,7 @@ internal sealed class MeetingsView : Panel
             return;
         }
         DateTime now = DateTime.Now;
-        IEnumerable<string> people = m.Attendees.Concat(TaskViews.Owners(_shell.Store.All));
+        IEnumerable<string> people = m.Attendees.Concat(TaskViews.People(_shell.Store.All));
         foreach (TodoItem t in actions) _actions.Children.Add(ActionRows.Row(_shell, t, now, people, _openTask, beforeOpen: Flush));
         _actions.Children.Add(new Border { Height = 4 });
     }

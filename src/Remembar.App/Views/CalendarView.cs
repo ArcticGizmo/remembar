@@ -323,8 +323,8 @@ internal sealed class CalendarView : DockPanel
             {
                 Foreground = Ui.Brush(ThemeTokens.TextMuted),
             });
-        if (item.Owner is { } owner) // someone else's: whose, before what
-            text.Inlines!.Add(new Avalonia.Controls.Documents.Run(owner + ": ") { Foreground = Ui.Brush(ThemeTokens.TextMuted) });
+        if (!TaskViews.IsMine(item)) // someone else's: whose, before what
+            text.Inlines!.Add(new Avalonia.Controls.Documents.Run(TaskViews.OwnersText(item.Owners) + ": ") { Foreground = Ui.Brush(ThemeTokens.TextMuted) });
         text.Inlines!.Add(new Avalonia.Controls.Documents.Run(item.Title));
 
         var chip = new Border

@@ -12,9 +12,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Each note says when it was made and when it was last edited
 - A Meetings tab for minutes: title, when, who came, what was said
 - Meeting actions belong to someone: "Priya: check the numbers friday nudge wed" is Priya's, due Friday, chase on Wednesday
-- An Actions tab: who has what, grouped by person, overdue in red and due-a-nudge in amber
-- Tasks can be someone else's, and have a follow-up date that reminds you to nudge them
-- Other people's tasks stay off your list, board and strip (tick "Everyone's" to see them anyway)
+- Tasks can be assigned to people (several, even), shown as chat heads; yours wear the special "me" one
+- A follow-up date on any task reminds you to nudge whoever has it
+- Mine · Everyone · Priya…: chips above the list (and the board) show who has what
+- Other people's tasks stay off your list, board and strip until you ask for them
+- Quick add knows people too: "Priya and Sam: send the deck friday nudge wed"
 - Attendees from earlier meetings are suggested as you type
 - Meetings show on the calendar, and an action links back to the meeting it came from
 

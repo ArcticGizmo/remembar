@@ -128,35 +128,40 @@ internal static class ActionRows
         return label;
     }
 
-    // Whose it is: "Me" or a name; a click offers you and the people about.
+    // Whose it is: chat heads; a click offers you and the people about, each ticked when they're on it (a click toggles).
     private static Button OwnerChip(IAppShell shell, TodoItem t, IEnumerable<string> people)
     {
-        bool mine = t.Owner is null;
         var chip = new Button
         {
-            Padding = new Thickness(8, 2),
-            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(3),
+            CornerRadius = new CornerRadius(12),
             Cursor = new Cursor(StandardCursorType.Hand),
             VerticalAlignment = VerticalAlignment.Center,
-            Background = Ui.Brush(mine ? ThemeTokens.AccentMuted : ThemeTokens.SurfaceRaised),
+            Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
-            Content = new TextBlock { Text = t.Owner ?? TaskViews.Me, FontSize = 11.5, Foreground = Ui.Brush(ThemeTokens.TextPrimary) },
+            Content = Ui.ChatHeads(t.Owners),
         };
-        ToolTip.SetTip(chip, mine ? "Yours. Click to give it to someone" : $"{t.Owner}'s. Click to change");
+        ToolTip.SetTip(chip, $"{(t.Owners.Count == 0 ? "Yours" : $"Assigned to {TaskViews.OwnersText(t.Owners)}")}. Click to change");
         chip.Click += (_, _) =>
         {
+            // Who's on it now: just you when no one's named.
+            List<string> on = t.Owners.Count == 0 ? [TaskViews.Me] : [.. t.Owners];
             var menu = new MenuFlyout { Placement = Avalonia.Controls.PlacementMode.BottomEdgeAlignedRight };
-            void Item(string header, string? owner)
+            void Item(string name)
             {
-                var item = new MenuItem { Header = header };
-                if (string.Equals(owner, t.Owner, StringComparison.OrdinalIgnoreCase)) item.Icon = Ui.Icon(Icons.Check, 14, ThemeTokens.Accent);
-                item.Click += (_, _) => shell.Store.Update(t.Id, x => x.Owner = owner);
+                bool ticked = on.Contains(name, StringComparer.OrdinalIgnoreCase);
+                var item = new MenuItem { Header = name, Icon = ticked ? Ui.Icon(Icons.Check, 14, ThemeTokens.Accent) : null };
+                item.Click += (_, _) =>
+                {
+                    List<string> next = ticked ? on.Where(o => !string.Equals(o, name, StringComparison.OrdinalIgnoreCase)).ToList() : [.. on, name];
+                    shell.Store.Update(t.Id, x => x.Owners = next.Count == 0 ? [] : next); // no one left: yours
+                };
                 menu.Items.Add(item);
             }
-            Item(TaskViews.Me, null);
-            var names = people.Append(t.Owner).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            Item(TaskViews.Me);
+            var names = people.Concat(t.Owners).Where(n => n != TaskViews.Me).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (names.Count > 0) menu.Items.Add(new Separator());
-            foreach (string name in names) Item(name, name);
+            foreach (string name in names) Item(name);
             menu.ShowAt(chip);
         };
         return chip;

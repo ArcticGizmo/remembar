@@ -21,35 +21,32 @@ internal sealed class TasksView : DockPanel
     private readonly IAppShell _shell;
     private readonly Action<string> _open;
     private readonly StackPanel _list = new() { Margin = new Thickness(0, 4, 0, 16) };
+    private readonly Action<string> _openMeeting;
     private readonly CheckBox _showDone;
-    private readonly CheckBox _everyone;
+    private readonly WrapPanel _people = new() { ItemSpacing = 6, LineSpacing = 6, VerticalAlignment = VerticalAlignment.Center };
+    private string _who; // TaskViews.Mine, TaskViews.Everyone, or a person's name
     private string _query = "";
     private string? _highlight;
 
-    public TasksView(IAppShell shell, Action<string> open)
+    /// <summary>Raised when the "whose" chips change, so the board shows the same people's tasks.</summary>
+    public event Action<string>? WhoChanged;
+
+    public TasksView(IAppShell shell, Action<string> open, Action<string> openMeeting)
     {
         _shell = shell;
         _open = open;
+        _openMeeting = openMeeting;
+        _who = shell.Settings.ShowEveryonesTasks ? TaskViews.Everyone : TaskViews.Mine;
         MaxWidth = 820;
         Margin = new Thickness(24, 0);
 
         // Done tasks live in the same list, hidden by default (search finds them regardless).
         _showDone = new CheckBox { Content = "Show done", VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
         _showDone.IsCheckedChanged += (_, _) => Rebuild();
-        // Other people's tasks (meeting actions) are off your list unless asked for; the board follows the same choice.
-        _everyone = new CheckBox { Content = "Everyone's", IsChecked = shell.Settings.ShowEveryonesTasks, VerticalAlignment = VerticalAlignment.Center };
-        ToolTip.SetTip(_everyone, "Show tasks that are someone else's (actions from meetings) as well as yours");
-        _everyone.IsCheckedChanged += (_, _) =>
-        {
-            if (_shell.Settings.ShowEveryonesTasks == (_everyone.IsChecked == true)) return;
-            _shell.Settings.ShowEveryonesTasks = _everyone.IsChecked == true;
-            _shell.SaveSettings(); // SettingsChanged rebuilds this and the board
-        };
-        var top = new Border
-        {
-            Margin = new Thickness(0, 10, 0, 0),
-            Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, HorizontalAlignment = HorizontalAlignment.Right, Children = { _everyone, _showDone } },
-        };
+        // Whose: yours (the default), everyone's, or one person's. Other people's tasks (meeting actions, mostly) stay off
+        // your list unless asked for; the board follows the same choice.
+        var top = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 10, 0, 0), Children = { _people, _showDone } };
+        Grid.SetColumn(_showDone, 1);
         SetDock(top, Dock.Top);
         Children.Add(top);
         Children.Add(new ScrollViewer
@@ -85,8 +82,21 @@ internal sealed class TasksView : DockPanel
 
     public void Refresh() => Rebuild();
 
-    /// <summary>Headless render only: flips "Everyone's".</summary>
-    internal void PoseEveryone(bool show) => _everyone.IsChecked = show;
+    /// <summary>Headless render only: picks whose tasks to show.</summary>
+    internal void PoseWho(string who) => SetWho(who);
+
+    // Yours or everyone's is kept (the settings); one person's is for now, so your own list is what comes back next time.
+    private void SetWho(string who)
+    {
+        _who = who;
+        if (who is TaskViews.Mine or TaskViews.Everyone && _shell.Settings.ShowEveryonesTasks != (who == TaskViews.Everyone))
+        {
+            _shell.Settings.ShowEveryonesTasks = who == TaskViews.Everyone;
+            _shell.SaveSettings(); // SettingsChanged rebuilds
+        }
+        else Rebuild();
+        WhoChanged?.Invoke(who);
+    }
 
     /// <summary>Headless render only: flips "Show done".</summary>
     internal void PoseShowDone(bool show) => _showDone.IsChecked = show;
@@ -97,9 +107,12 @@ internal sealed class TasksView : DockPanel
         DateTime now = DateTime.Now;
         DateOnly today = DateOnly.FromDateTime(now);
         bool searching = _query.Length > 0;
-        if (_everyone.IsChecked != s.ShowEveryonesTasks) _everyone.IsChecked = s.ShowEveryonesTasks; // changed in another window
+        if (_who is TaskViews.Mine or TaskViews.Everyone) _who = s.ShowEveryonesTasks ? TaskViews.Everyone : TaskViews.Mine; // changed in another window
+        List<string> people = TaskViews.People(_shell.Store.All);
+        if (_who is not (TaskViews.Mine or TaskViews.Everyone) && !people.Contains(_who, StringComparer.OrdinalIgnoreCase)) _who = TaskViews.Mine; // their last one went
+        PaintPeople(people, now, s.AllDayReminderTime);
         // A search finds everyone's, as it finds done ones.
-        List<TodoItem> visible = TaskViews.Visible(_shell.Store.All, s.ShowEveryonesTasks || searching).ToList();
+        List<TodoItem> visible = TaskViews.Visible(_shell.Store.All, searching ? TaskViews.Everyone : _who).ToList();
         var rows = TaskViews.Grouped(visible.Where(t => TaskViews.Matches(t, _query)), now, s.DefaultReminderMinutes, s.AllDayReminderTime);
         List<TodoItem> done = _showDone.IsChecked == true || searching
             ? visible.Where(t => t.Completed && TaskViews.Matches(t, _query)).OrderByDescending(t => t.CompletedUtc).ToList()
@@ -152,10 +165,11 @@ internal sealed class TasksView : DockPanel
             Margin = new Thickness(12, 0),
         };
         var trailing = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
-        if (Ui.OwnerBadge(item) is { } owner) trailing.Children.Add(owner);
         if (Ui.FlagBadges(item, today) is { } flags) trailing.Children.Add(flags);
         if (Ui.NotesBadge(item, 13) is { } notes) trailing.Children.Add(notes);
         if (item.ReminderMinutes is not null) trailing.Children.Add(Ui.Icon(Icons.Bell, 13, ThemeTokens.TextFaint));
+        if (Ui.MeetingLink(_shell, item, _openMeeting) is { } meeting) trailing.Children.Add(meeting);
+        if (Ui.FollowUpBadge(item, DateTime.Now, _shell.Settings.AllDayReminderTime) is { } follow) trailing.Children.Add(follow);
         trailing.Children.Add(new TextBlock
         {
             Text = DueFormat.Due(item, today, CultureInfo.CurrentCulture),
@@ -163,10 +177,46 @@ internal sealed class TasksView : DockPanel
             VerticalAlignment = VerticalAlignment.Center,
             Foreground = Ui.Brush(Ui.Bucket(bucket).Token),
         });
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Children = { check, title, trailing } };
+        Control heads = Ui.ChatHeads(item.Owners);
+        heads.Margin = new Thickness(10, 0, 0, 0);
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"), Children = { check, title, trailing, heads } };
         Grid.SetColumn(title, 1);
         Grid.SetColumn(trailing, 2);
+        Grid.SetColumn(heads, 3);
         return Clickable(grid, item.Id);
+    }
+
+    // The chips: Mine, Everyone, then each person with tasks, each with how many are open (red when one's overdue).
+    private void PaintPeople(List<string> people, DateTime now, TimeOnly allDay)
+    {
+        _people.Children.Clear();
+        List<TodoItem> open = _shell.Store.All.Where(t => !t.Completed).ToList();
+        _people.Children.Add(Chip(TaskViews.Mine, "Mine", "Your tasks, and ones shared with you"));
+        _people.Children.Add(Chip(TaskViews.Everyone, "Everyone", "Everyone's tasks: yours, and the ones you're chasing"));
+        foreach (string name in people) _people.Children.Add(Chip(name, name, $"{name}'s tasks"));
+
+        Button Chip(string who, string label, string tip)
+        {
+            List<TodoItem> theirs = open.Where(t => TaskViews.IsFor(t, who)).ToList();
+            bool overdue = theirs.Any(t => TaskViews.State(t, now, allDay) == ActionState.Overdue);
+            bool on = _who == who;
+            var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            if (who is not (TaskViews.Mine or TaskViews.Everyone)) content.Children.Add(Ui.ChatHeads([who], 18));
+            content.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+            if (theirs.Count > 0)
+                content.Children.Add(new TextBlock
+                {
+                    Text = theirs.Count.ToString(CultureInfo.CurrentCulture),
+                    FontSize = 11.5,
+                    Foreground = Ui.Brush(on ? ThemeTokens.OnAccent : overdue ? ThemeTokens.Danger : ThemeTokens.TextMuted),
+                    VerticalAlignment = VerticalAlignment.Center,
+                });
+            var chip = new Button { Content = content, Padding = new Thickness(who is TaskViews.Mine or TaskViews.Everyone ? 10 : 5, 3, 10, 3), CornerRadius = new CornerRadius(13), Cursor = new Cursor(StandardCursorType.Hand) };
+            if (on) chip.Classes.Add(Ui.AccentClass);
+            ToolTip.SetTip(chip, overdue ? tip + " (something's overdue)" : tip);
+            chip.Click += (_, _) => SetWho(who);
+            return chip;
+        }
     }
 
     private Border DoneRow(TodoItem item)

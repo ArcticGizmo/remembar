@@ -38,6 +38,7 @@ internal sealed class KanbanView : Grid
     private readonly Dictionary<TaskStage, (Border Frame, StackPanel Cards, TextBlock Count)> _columns = [];
     private readonly Canvas _overlay = new() { IsHitTestVisible = false };
     private string _query = "";
+    private string _who = TaskViews.Mine; // as the list's chips say (yours or everyone's from the settings)
 
     // The drag in progress, if any.
     private TodoItem? _dragItem;
@@ -130,14 +131,22 @@ internal sealed class KanbanView : Grid
 
     public void Refresh() => Rebuild();
 
+    /// <summary>Shows whose tasks the list does: yours, everyone's, or one person's.</summary>
+    public void SetWho(string who)
+    {
+        _who = who;
+        Rebuild();
+    }
+
     private void Rebuild()
     {
         if (_dragItem is not null) return; // never pull the board out from under a drag; the drop rebuilds it
         var s = _shell.Settings;
         DateTime now = DateTime.Now;
         DateOnly today = DateOnly.FromDateTime(now);
-        // Yours, unless the list's "Everyone's" is on (or you're searching).
-        var items = TaskViews.Visible(_shell.Store.All, s.ShowEveryonesTasks || _query.Length > 0).Where(t => TaskViews.Matches(t, _query)).ToList();
+        // Whose the list shows (yours by default); a search finds everyone's.
+        if (_who is TaskViews.Mine or TaskViews.Everyone) _who = s.ShowEveryonesTasks ? TaskViews.Everyone : TaskViews.Mine;
+        var items = TaskViews.Visible(_shell.Store.All, _query.Length > 0 ? TaskViews.Everyone : _who).Where(t => TaskViews.Matches(t, _query)).ToList();
 
         foreach ((TaskStage stage, _, _, _) in Columns)
         {
@@ -193,11 +202,17 @@ internal sealed class KanbanView : Grid
                 },
             });
         }
-        if (Ui.OwnerBadge(item, 11) is { } owner) meta.Children.Add(owner);
         if (Ui.NotesBadge(item, 12) is { } notes) meta.Children.Add(notes);
         if (item.ReminderMinutes is not null && !done) meta.Children.Add(Ui.Icon(Icons.Bell, 12, ThemeTokens.TextFaint));
+        if (Ui.FollowUpBadge(item, DateTime.Now, _shell.Settings.AllDayReminderTime) is { } follow) meta.Children.Add(follow);
 
-        var body = new StackPanel { Children = { title } };
+        // Whose it is, at the top right: chat heads (yours is the accent one).
+        Control heads = Ui.ChatHeads(item.Owners, 18);
+        heads.VerticalAlignment = VerticalAlignment.Top;
+        heads.Margin = new Thickness(8, 0, 0, 0);
+        var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { title, heads } };
+        Grid.SetColumn(heads, 1);
+        var body = new StackPanel { Children = { head } };
         if (meta.Children.Count > 0) body.Children.Add(meta);
         // Flags on a line of their own, wrapping: a card is too narrow to run them beside the date.
         if (!done && Ui.FlagBadges(item, today, wrap: true) is { } flags)

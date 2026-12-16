@@ -112,8 +112,13 @@ public sealed class TodoItem
     /// <summary>The Claude Code sessions linked to it, in the order they were linked.</summary>
     public List<SessionLink> Sessions { get; set; } = [];
 
-    /// <summary>Whose it is: someone else's name, or null for yours. Someone else's task (a meeting's action, usually)
-    /// still reminds you, so you can chase it, but stays off your own list unless you ask (<see cref="TaskViews.IsMine"/>).</summary>
+    /// <summary>Who it's assigned to: empty for just you; otherwise their names, with <see cref="TaskViews.Me"/> among them
+    /// when it's shared with you. Someone else's task (a meeting's action, usually) still reminds you, so you can chase it,
+    /// but stays off your own list unless you ask (<see cref="TaskViews.IsMine"/>).</summary>
+    public List<string> Owners { get; set; } = [];
+
+    /// <summary>Legacy: a single owner, from files written before tasks could have several. Folded into
+    /// <see cref="Owners"/> by the store; always null in memory after a load.</summary>
     public string? Owner { get; set; }
 
     /// <summary>The meeting it's an action from (<see cref="Meetings.Meeting.Id"/>), or null.</summary>
@@ -164,6 +169,7 @@ public sealed class TodoItem
         Stage = Stage,
         Flags = Flags.Select(fl => fl.Clone()).ToList(),
         Sessions = Sessions.Select(s => s.Clone()).ToList(),
+        Owners = [.. Owners],
         Owner = Owner,
         MeetingId = MeetingId,
         FollowUpDate = FollowUpDate,

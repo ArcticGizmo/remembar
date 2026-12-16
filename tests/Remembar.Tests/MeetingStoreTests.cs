@@ -119,42 +119,6 @@ public sealed class MeetingStoreTests : IDisposable
         Assert.False(MeetingText.Matches(m, "roadmap sam"));
     }
 
-    [Theory]
-    [InlineData("Send the deck", null, "Send the deck", false)]
-    [InlineData("Priya: check the numbers", "Priya", "Check the numbers", false)]
-    [InlineData("priya: check the numbers", "Priya", "Check the numbers", false)]    // an attendee's own spelling
-    [InlineData("Note: the room is booked", null, "Note: the room is booked", false)] // not an attendee: just words
-    [InlineData("@sam send the deck friday", "Sam", "Send the deck", true)]
-    [InlineData("@Mary Jane book the room", "Mary Jane", "Book the room", false)]    // a name with a space
-    [InlineData("@bob: chase the invoice", "bob", "Chase the invoice", false)]       // anyone, after an @
-    [InlineData("@me write it up tomorrow", "Me", "Write it up", true)]
-    [InlineData("me: write it up", "Me", "Write it up", false)]
-    public void An_action_reads_whose_it_is_and_when(string typed, string? owner, string text, bool dated)
-    {
-        ParsedAction p = MeetingText.ParseAction(typed, ["Sam", "Priya", "Mary Jane"], new DateTime(2026, 12, 15, 10, 0, 0),
-            System.Globalization.CultureInfo.GetCultureInfo("en-AU"));
-        Assert.Equal(owner, p.Owner);
-        Assert.Equal(text, p.Text);
-        Assert.Equal(dated, p.Due is not null);
-    }
-
-    [Theory]
-    [InlineData("Priya: check the numbers friday nudge wed", "Check the numbers", "2026-12-18", "2026-12-16")]
-    [InlineData("send the deck, follow up mon", "send the deck", null, "2026-12-21")]
-    [InlineData("send the deck follow-up on 20 dec", "send the deck", null, "2026-12-20")]
-    [InlineData("Nudge Priya about the budget", "Nudge Priya about the budget", null, null)]      // words, not a date
-    [InlineData("follow up on the invoice", "follow up on the invoice", null, null)]
-    [InlineData("check numbers fri nudge in 2 days", "check numbers", "2026-12-18", "2026-12-17")]
-    [InlineData("check numbers by fri", "check numbers", "2026-12-18", null)]
-    public void An_action_can_say_when_to_follow_it_up(string typed, string text, string? due, string? followUp)
-    {
-        ParsedAction p = MeetingText.ParseAction(typed, ["Priya"], new DateTime(2026, 12, 15, 10, 0, 0),
-            System.Globalization.CultureInfo.GetCultureInfo("en-AU"));
-        Assert.Equal(text, p.Text);
-        Assert.Equal(due, p.Due?.Date.ToString("yyyy-MM-dd"));
-        Assert.Equal(followUp, p.FollowUp?.Date.ToString("yyyy-MM-dd"));
-    }
-
     [Fact]
     public void A_meeting_is_blank_only_with_nothing_in_it_and_no_actions()
     {
@@ -169,7 +133,7 @@ public sealed class MeetingStoreTests : IDisposable
     {
         TodoStore tasks = TodoStore.LoadFrom(Path.Combine(_dir, "todos.json"));
         TodoItem undated = tasks.Add("undated", meetingId: "m1");
-        TodoItem later = tasks.Add("later", Day.AddDays(3), meetingId: "m1", owner: "Priya");
+        TodoItem later = tasks.Add("later", Day.AddDays(3), meetingId: "m1", owners: ["Priya"]);
         TodoItem soon = tasks.Add("soon", Day, new TimeOnly(9, 0), meetingId: "m1");
         TodoItem done = tasks.Add("done", Day, meetingId: "m1");
         tasks.SetCompleted(done.Id, true);
@@ -178,7 +142,8 @@ public sealed class MeetingStoreTests : IDisposable
 
         Assert.Equal([soon.Id, later.Id, undated.Id, done.Id], MeetingText.Actions(tasks.All, "m1").Select(t => t.Id));
         TodoItem back = TodoStore.LoadFrom(Path.Combine(_dir, "todos.json")).Get(later.Id)!;
-        Assert.Equal(("m1", "Priya"), (back.MeetingId, back.Owner));
+        Assert.Equal("m1", back.MeetingId);
+        Assert.Equal(["Priya"], back.Owners);
     }
 
     [Fact]

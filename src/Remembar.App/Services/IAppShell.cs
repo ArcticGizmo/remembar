@@ -6,7 +6,7 @@ namespace Remembar.App.Services;
 
 /// <summary>The pages of the main window.</summary>
 /// <remarks>In tab order, left to right, with Settings last: page transitions slide by this order.</remarks>
-public enum MainPage { Tasks, Kanban, Calendar, Meetings, Actions, Notes, Settings }
+public enum MainPage { Tasks, Kanban, Calendar, Meetings, Notes, Settings }
 
 /// <summary>
 /// What the windows need from the app: the shared store and settings, and the app-wide actions (apply settings,

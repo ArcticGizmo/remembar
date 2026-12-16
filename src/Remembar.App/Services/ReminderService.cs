@@ -73,8 +73,11 @@ internal sealed class ReminderService : IDisposable
         return flag.Kind == FlagKind.WaitingOn ? $"{what} since {when}" : $"{what}, since {when}";
     }
 
-    // Someone else's task says whose it is: "Priya: Check the numbers".
-    private static string OwnerPrefix(TodoItem item) => item.Owner is { } who ? $"{who}: " : "";
+    // The people on a task besides you.
+    private static List<string> Others(TodoItem item) => item.Owners.Where(o => o != TaskViews.Me).ToList();
+
+    // Someone else's task says whose it is: "Priya: Check the numbers" (not when it's shared with you: it's yours too).
+    private static string OwnerPrefix(TodoItem item) => TaskViews.IsMine(item) ? "" : $"{TaskViews.OwnersText(item.Owners)}: ";
 
     // "Due Fri 19 Dec" when it has a due date (or "Overdue: was due …"), else just that it's time to check.
     private static string FollowUpBody(TodoItem item, DateTime now) =>
@@ -94,7 +97,8 @@ internal sealed class ReminderService : IDisposable
                 {
                     { Kind: ReminderKind.Revisit, Flag: { } flag } => new ReminderNotice(due.Item.Id, $"Revisit: {due.Item.Title}", RevisitBody(flag), flag.Id),
                     { Kind: ReminderKind.FollowUp } => new ReminderNotice(due.Item.Id,
-                        due.Item.Owner is { } who ? $"Nudge {who}: {due.Item.Title}" : $"Follow up: {due.Item.Title}", FollowUpBody(due.Item, now)),
+                        Others(due.Item) is { Count: > 0 } who ? $"Nudge {TaskViews.OwnersText(who)}: {due.Item.Title}" : $"Follow up: {due.Item.Title}",
+                        FollowUpBody(due.Item, now)),
                     _ => new ReminderNotice(due.Item.Id, OwnerPrefix(due.Item) + due.Item.Title, DueFormat.ReminderBody(due.Item, now, CultureInfo.CurrentCulture)),
                 });
             if (pass.Record.Count > 0) _store.MarkFired(pass.Record);

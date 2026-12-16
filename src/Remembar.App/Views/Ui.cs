@@ -302,29 +302,148 @@ internal static class Ui
         };
     }
 
-    /// <summary>Whose a task is, when it's someone else's: a small chip with their name. Null for yours.</summary>
-    public static Control? OwnerBadge(Remembar.Todos.TodoItem item, double size = 12)
+    /// <summary>When to follow a task up: an hourglass and the day, amber once it's time for a nudge. Null when it has no
+    /// follow-up or it's done.</summary>
+    public static Control? FollowUpBadge(Remembar.Todos.TodoItem item, DateTime now, TimeOnly allDayTime)
     {
-        if (item.Owner is not { } owner) return null;
-        var badge = new Border
+        if (item.Completed || item.FollowUpDate is not { } date) return null;
+        bool due = item.FollowUpPoint(allDayTime) <= now;
+        string token = due ? ThemeTokens.Warning : ThemeTokens.TextMuted;
+        var badge = new StackPanel
         {
-            CornerRadius = new CornerRadius(8),
-            Background = Brush(ThemeTokens.SurfaceRaised),
-            Padding = new Thickness(5, 1, 7, 1),
+            Orientation = Orientation.Horizontal,
+            Spacing = 3,
             VerticalAlignment = VerticalAlignment.Center,
-            Child = new StackPanel
+            Children =
             {
-                Orientation = Orientation.Horizontal,
-                Spacing = 3,
-                Children =
+                Icon(Icons.Waiting, 12, token),
+                new TextBlock
                 {
-                    Icon(Icons.Person, size, ThemeTokens.TextMuted),
-                    new TextBlock { Text = owner, FontSize = size - 0.5, Foreground = Brush(ThemeTokens.TextMuted), VerticalAlignment = VerticalAlignment.Center },
+                    Text = Remembar.Parsing.DueFormat.Due(date, item.FollowUpTime, DateOnly.FromDateTime(now), System.Globalization.CultureInfo.CurrentCulture),
+                    FontSize = 12,
+                    Foreground = Brush(token),
+                    VerticalAlignment = VerticalAlignment.Center,
                 },
             },
         };
-        ToolTip.SetTip(badge, $"{owner}'s, not yours");
+        ToolTip.SetTip(badge, due ? $"Time to nudge {Remembar.Todos.TaskViews.OwnersText(item.Owners.Where(o => o != Remembar.Todos.TaskViews.Me))}" : "Follow up then");
         return badge;
+    }
+
+    /// <summary>The meeting a task came from, as a small link that opens it. Null when it's from none.</summary>
+    public static Control? MeetingLink(Remembar.App.Services.IAppShell shell, Remembar.Todos.TodoItem item, Action<string> openMeeting, double maxWidth = 150)
+    {
+        if (item.MeetingId is not { } id || shell.Meetings.Get(id) is not { } meeting) return null;
+        var link = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 4,
+            VerticalAlignment = VerticalAlignment.Center,
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Children =
+            {
+                Icon(Icons.Meeting, 12, ThemeTokens.Link),
+                new TextBlock
+                {
+                    Text = Remembar.Meetings.MeetingText.Title(meeting),
+                    FontSize = 12,
+                    MaxWidth = maxWidth,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    Foreground = Brush(ThemeTokens.Link),
+                    VerticalAlignment = VerticalAlignment.Center,
+                },
+            },
+        };
+        ToolTip.SetTip(link, $"From “{Remembar.Meetings.MeetingText.Title(meeting)}”. Click to open it");
+        link.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(link).Properties.IsLeftButtonPressed) return;
+            e.Handled = true;
+            openMeeting(id);
+        };
+        return link;
+    }
+
+    // A person's colour, picked from their name so it's the same everywhere. Solid, with the accent's ink on it.
+    private static readonly string[] HeadColours = [ThemeTokens.Info, ThemeTokens.Success, ThemeTokens.Warning, ThemeTokens.Danger];
+
+    /// <summary>
+    /// Who a task is assigned to, as chat heads: a circle of initials per person, overlapping, three at most then "+N".
+    /// Yours (no one, or you among them) is a head of its own: a ring in the accent with a person in it, unlike anyone's.
+    /// </summary>
+    public static Control ChatHeads(IReadOnlyList<string> owners, double size = 22)
+    {
+        IReadOnlyList<string> people = owners.Count == 0 ? [Remembar.Todos.TaskViews.Me] : owners;
+        var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        // You first, then the rest as they were added.
+        List<string> ordered = people.OrderBy(p => p == Remembar.Todos.TaskViews.Me ? 0 : 1).ToList();
+        int shown = ordered.Count > 3 ? 2 : ordered.Count;
+        for (int i = 0; i < shown; i++)
+        {
+            Border head = Head(ordered[i], size);
+            if (i > 0) head.Margin = new Thickness(-size * 0.3, 0, 0, 0);
+            row.Children.Add(head);
+        }
+        if (ordered.Count > shown)
+        {
+            Border more = Circle(size, ThemeTokens.SurfaceRaised, new TextBlock
+            {
+                Text = $"+{ordered.Count - shown}",
+                FontSize = size * 0.42,
+                FontWeight = FontWeight.SemiBold,
+                Foreground = Brush(ThemeTokens.TextMuted),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+            more.Margin = new Thickness(-size * 0.3, 0, 0, 0);
+            row.Children.Add(more);
+        }
+        ToolTip.SetTip(row, owners.Count == 0 ? "Yours" : $"Assigned to {Remembar.Todos.TaskViews.OwnersText(owners)}");
+        return row;
+    }
+
+    private static Border Head(string name, double size)
+    {
+        if (name == Remembar.Todos.TaskViews.Me)
+        {
+            PathIcon me = Icon(Icons.Person, size * 0.6, ThemeTokens.Accent);
+            me.HorizontalAlignment = HorizontalAlignment.Center;
+            me.VerticalAlignment = VerticalAlignment.Center;
+            Border ring = Circle(size, ThemeTokens.AccentMuted, me);
+            ring.BorderBrush = Brush(ThemeTokens.Accent);
+            ring.BorderThickness = new Thickness(1.5);
+            return ring;
+        }
+        string initials = Remembar.Todos.TaskViews.Initials(name);
+        return Circle(size, HeadColours[ColourIndex(name)], new TextBlock
+        {
+            Text = initials,
+            FontSize = size * (initials.Length > 1 ? 0.4 : 0.48),
+            FontWeight = FontWeight.Bold,
+            Foreground = Brush(ThemeTokens.OnAccent),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+    }
+
+    // A ring in the surface colour separates overlapping heads.
+    private static Border Circle(double size, string back, Control child) => new()
+    {
+        Width = size,
+        Height = size,
+        CornerRadius = new CornerRadius(size / 2),
+        Background = Brush(back),
+        BorderBrush = Brush(ThemeTokens.Surface),
+        BorderThickness = new Thickness(1.5),
+        Child = child,
+    };
+
+    // Stable across runs (string.GetHashCode isn't): the same name, the same colour.
+    private static int ColourIndex(string name)
+    {
+        int sum = 0;
+        foreach (char c in name.ToLowerInvariant()) sum = unchecked(sum * 31 + c);
+        return (int)((uint)sum % (uint)HeadColours.Length);
     }
 
     /// <summary>A round "mark done" target, filling on hover.</summary>

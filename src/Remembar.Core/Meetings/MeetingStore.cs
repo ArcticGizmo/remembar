@@ -187,7 +187,7 @@ public sealed class MeetingStore
 }
 
 /// <summary>How meetings read in a list, and whether one matches a search. Pure.</summary>
-public static partial class MeetingText
+public static class MeetingText
 {
     /// <summary>What a meeting with no title is called in a list.</summary>
     public const string Untitled = "Untitled meeting";
@@ -238,71 +238,7 @@ public static partial class MeetingText
              .ThenBy(t => t.DueTime ?? TimeOnly.MinValue)
              .ThenBy(t => t.CreatedUtc)
              .ToList();
-
-    /// <summary>
-    /// An action as typed: whose it is, then what, then when, read like quick add, and when to follow it up: the last
-    /// "nudge …", "follow up …" or "follow-up …" whose rest is only a date ("… friday, nudge wed"). It's someone's when it starts with
-    /// <c>@name</c> (anyone; an attendee's spelling when it's one of them), or with an attendee's name and a colon
-    /// ("Priya: check the numbers"); <c>@me</c> or "me:" make it yours. The due date is read from the rest by
-    /// <see cref="DueParser"/> ("friday", "next tue 3pm").
-    /// </summary>
-    public static ParsedAction ParseAction(string typed, IReadOnlyList<string> attendees, DateTime nowLocal, CultureInfo culture)
-    {
-        string text = (typed ?? "").Trim();
-        string? owner = null;
-        if (text.StartsWith('@'))
-        {
-            // The longest attendee whose name follows the @ (names can have spaces), else the word after it.
-            string after = text[1..];
-            string? who = attendees.Concat([TaskViews.Me]).Where(a => StartsWithWord(after, a)).OrderByDescending(a => a.Length).FirstOrDefault();
-            who ??= after.Split(' ', 2)[0].TrimEnd(':', ',');
-            if (who.Length > 0)
-            {
-                text = after[Math.Min(after.Length, who.Length)..].TrimStart(':', ',', ' ');
-                owner = Owner(who, attendees);
-            }
-        }
-        else if (text.IndexOf(':') is var colon and > 0
-                 && attendees.Concat([TaskViews.Me]).FirstOrDefault(a => string.Equals(a, text[..colon].Trim(), StringComparison.OrdinalIgnoreCase)) is { } named)
-        {
-            owner = Owner(named, attendees);
-            text = text[(colon + 1)..].Trim();
-        }
-
-        ParsedDue? followUp = null;
-        foreach (System.Text.RegularExpressions.Match marker in FollowUpMarker().Matches(text).Reverse())
-        {
-            string rest = text[(marker.Index + marker.Length)..].Trim();
-            string before = text[..marker.Index].TrimEnd(' ', ',', ';', '-');
-            if (before.Length == 0 || rest.Length == 0) continue;
-            DueParse when = DueParser.Parse(rest, nowLocal, culture);
-            if (when.Due is null || when.Title.Length > 0) continue; // "nudge Priya": words, not a date
-            followUp = when.Due;
-            text = before;
-            break;
-        }
-
-        DueParse parse = DueParser.Parse(text, nowLocal, culture);
-        string words = parse.Title.Length > 0 ? parse.Title : text;
-        // "@me write it up" reads "Write it up": the name came first, so the words start the sentence now.
-        if (owner is not null && words.Length > 0) words = char.ToUpper(words[0], culture) + words[1..];
-        return new ParsedAction(words, owner, parse.Due, followUp);
-    }
-
-    // An attendee's own spelling, "Me" for me, else the name as typed.
-    private static string Owner(string name, IReadOnlyList<string> attendees) =>
-        string.Equals(name, TaskViews.Me, StringComparison.OrdinalIgnoreCase) ? TaskViews.Me
-            : attendees.FirstOrDefault(a => string.Equals(a, name, StringComparison.OrdinalIgnoreCase)) ?? name;
-
-    [System.Text.RegularExpressions.GeneratedRegex(@"\b(?:nudge|follow[ -]?up)(?:\s+(?:on|by))?(?=\s)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
-    private static partial System.Text.RegularExpressions.Regex FollowUpMarker();
-
-    private static bool StartsWithWord(string text, string word) =>
-        text.StartsWith(word, StringComparison.OrdinalIgnoreCase) && (text.Length == word.Length || !char.IsLetterOrDigit(text[word.Length]));
 }
-
-/// <summary>An action as typed, read: its words, whose it is (null for nobody), when it's due and when to follow up.</summary>
-public sealed record ParsedAction(string Text, string? Owner, ParsedDue? Due, ParsedDue? FollowUp = null);
 
 /// <summary>The on-disk shape of <c>meetings.json</c>.</summary>
 public sealed class MeetingFile

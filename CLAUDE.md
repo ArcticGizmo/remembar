@@ -28,8 +28,7 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
   palette, `StripWindow` + `DigestCard` the strip and its start-up summary, `MainWindow` (title bar with back/forward and
   tabs; browser-style history via Core `Navigation/History`, pages changing through `SlideFade`) with
   `TasksView` (the list), `KanbanView` (the board, hand-rolled drag), `CalendarView` (the month grid, tasks and meetings),
-  `MeetingsView` (meeting minutes and their actions), `ActionsView` (every action, by whose it is; rows from
-  `ActionRows`), `NotesView` (notes, saved as you type) and `SettingsPage`; a task opens full view
+  `MeetingsView` (meeting minutes and their actions, rows from `ActionRows`), `NotesView` (notes, saved as you type) and `SettingsPage`; a task opens full view
   in `ItemEditor` (using `DueField`, `ReminderListEditor`, `MarkdownEditor` and `SessionsPanel`) over whichever tab it
   came from; `MarkdownEditor` (rows of `RichLine`, a line edited as rich text) is the notes' editor in both places; and
   `Ui`: token brushes, vector `Icons`, bucket icon/label/colour, shared control shapes), `Notifications/WindowsToastNotifier`, `Rendering/HeadlessRenderer`.
@@ -122,18 +121,23 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
   title, a local day and optional time, attendees (trimmed, never repeated, case ignored) and markdown minutes. An
   action is a `TodoItem` with `MeetingId` pointing at it (`MeetingText.Actions` lists them); there's no separate action
   model (one was tried and dropped, 2026-12-16: it duplicated due dates, done and reminders). Typed actions are read by
-  `MeetingText.ParseAction` ("Priya: …", "@name …", "@me …", then the due like quick add, then "nudge/follow up <date>";
-  tested in `MeetingStoreTests`). Deleting a meeting clears `MeetingId` on its actions, which stay. A meeting left with
+  `TaskEntry.Parse`, as quick add's are (see below). Deleting a meeting clears `MeetingId` on its actions, which stay. A meeting left with
   nothing in it (`MeetingText.IsBlank`, no actions) is deleted on leaving it. Meetings themselves are app only (not on
   the pipe). The Calendar shows meetings beside tasks through Core `CalendarMonth.Entries`.
-- **A task can be someone else's.** `TodoItem.Owner` is a name, or null for yours (the store turns blank and "me" into
-  null). Someone else's tasks still remind you (due, and `FollowUpDate`/`FollowUpTime`: a reminder of its own,
-  `ReminderKind.FollowUp`, key `follow|<point>`, toasted as "Nudge <owner>"), but stay off your own views: the Tasks
-  list and board show `TaskViews.Visible(…, settings.ShowEveryonesTasks)` (search finds everyone's), and the strip,
-  palette, tray tooltip, start-up summary and the Tasks tab's count use `TaskViews.IsMine` only. The Actions tab is
-  `TaskViews.IsAction` (a meeting's, or someone else's), grouped by owner and ordered by `TaskViews.ActionOrder`
-  (`ActionState`: overdue, due a nudge, open, done). Owner and follow-up are audited (`TaskHistory.Owner`/`FollowUp`)
-  and in `TaskSnapshot` (`owner`, `followUp`, `followUpTime`, left out when empty).
+- **A task can be assigned to other people.** `TodoItem.Owners` is a list of names: empty is just yours, and
+  `TaskViews.Me` among names is shared with you (`TaskViews.NormaliseOwners`: trimmed, each once, "me" in any case is
+  `Me`, `[Me]` alone is `[]`; the old single `Owner` is read from older files and folded in). There's no separate action
+  type or tab (one was built and dropped, 2026-12-16): an action is a task. Other people's tasks still remind you (due,
+  and `FollowUpDate`/`FollowUpTime`: a reminder of its own, `ReminderKind.FollowUp`, key `follow|<point>`, toasted as
+  "Nudge <owners>"), but stay off your own views: the Tasks list's "whose" chips (`TaskViews.Mine`/`Everyone`/a name,
+  `TaskViews.IsFor`; Mine vs Everyone is kept in `ShowEveryonesTasks`, a person isn't) filter the list and the board
+  (search finds everyone's), and the strip, palette, tray tooltip, start-up summary and the Tasks tab's count use
+  `TaskViews.IsMine`. Rows show `Ui.ChatHeads` (initials in a colour picked from the name; yours is an accent ring with
+  a person), `Ui.FollowUpBadge` (amber when `TaskViews.State` says it's time to nudge) and `Ui.MeetingLink`. Quick add
+  and a meeting's action box both read entries with Core `TaskEntry.Parse`: "Priya: …", "Priya and Sam: …" (only names
+  already known, so "Note: …" stays words), "@name …" (anyone), "@me", then the due, then "nudge/follow up <date>";
+  tested in `ActionTests`. Owners and follow-up are audited (`TaskHistory.Owners`/`FollowUp`) and in `TaskSnapshot`
+  (`owners`, `followUp`, `followUpTime`, left out when empty).
 - **Windows talk to the app through `IAppShell`**, never `App` directly: the store, settings, `SaveSettings()`
   (persists and applies live: theme, reminder schedule), hotkey rebinding, and opening the palette or a window. The
   headless renderer supplies a fake shell; that's what keeps every window renderable offscreen.

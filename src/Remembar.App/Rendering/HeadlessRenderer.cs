@@ -46,6 +46,8 @@ internal static class HeadlessRenderer
         Capture(palette, outDir, "palette_typing_timed.png");
         palette.PoseForRender("renew rego on the 14th", selected: -1);
         Capture(palette, outDir, "palette_typing_allday.png");
+        palette.PoseForRender("Priya and Sam: send the deck friday nudge wed", selected: -1); // for someone else, with a nudge
+        Capture(palette, outDir, "palette_typing_owners.png");
 
         // Page transitions, run for real: a burst of navigation mid-slide (the same tab instance leaving one presenter
         // as it enters the other) must not throw, and must settle on the last page.
@@ -205,20 +207,17 @@ internal static class HeadlessRenderer
         main.PoseSearch("planning");
         Capture(main, outDir, "main_meetings_search.png");
         main.PoseSearch("");
-        // Actions: everyone's by person (overdue red, nudges amber), one person's, a search; then your list with and
-        // without other people's.
-        main.Navigate(MainPage.Actions);
-        Capture(main, outDir, "main_actions.png");
-        main.Actions.PoseWho("Priya");
-        Capture(main, outDir, "main_actions_priya.png");
-        main.Actions.PoseWho(null);
-        main.PoseSearch("design");
-        Capture(main, outDir, "main_actions_search.png");
-        main.PoseSearch("");
+        // Whose: everyone's (chat heads, follow-ups, meetings), one person's (shared ones too), then back to yours; the
+        // board follows.
         main.Navigate(MainPage.Tasks);
-        main.Tasks.PoseEveryone(true);
+        main.Tasks.PoseWho(TaskViews.Everyone);
         Capture(main, outDir, "main_tasks_everyone.png");
-        main.Tasks.PoseEveryone(false);
+        main.Tasks.PoseWho("Priya");
+        Capture(main, outDir, "main_tasks_priya.png");
+        main.Navigate(MainPage.Kanban);
+        Capture(main, outDir, "main_kanban_priya.png");
+        main.Navigate(MainPage.Tasks);
+        main.Tasks.PoseWho(TaskViews.Mine);
 
         // Markdown notes on a task: as they read, a line being edited, then the markdown itself. Tall, to show them all.
         double height = main.Height;
@@ -555,14 +554,15 @@ internal static class HeadlessRenderer
         });
         // Mine; Priya's, overdue; Lee's, due a nudge; Sam's, done.
         store.Add("Send Sam the updated mockups", today.AddDays(1), meetingId: review.Id);
-        store.Add("ARM64 start-up numbers", today.AddDays(-1), owner: "Priya", meetingId: review.Id, followUpDate: today.AddDays(1));
-        store.Add("Check the strip on a second monitor", today.AddDays(4), owner: "Lee", meetingId: review.Id, followUpDate: today);
-        TodoItem room = store.Add("Book the room for next time", today.AddDays(-1), owner: "Sam", meetingId: review.Id);
+        store.Add("ARM64 start-up numbers", today.AddDays(-1), owners: ["Priya"], meetingId: review.Id, followUpDate: today.AddDays(1));
+        store.Add("Check the strip on a second monitor", today.AddDays(4), owners: ["Lee"], meetingId: review.Id, followUpDate: today);
+        TodoItem room = store.Add("Book the room for next time", today.AddDays(-1), owners: ["Sam"], meetingId: review.Id);
         store.SetCompleted(room.Id, true);
 
         var oneOnOne = meetings.Add("1:1 with Priya", today, new TimeOnly(14, 30));
         meetings.AddAttendee(oneOnOne.Id, "Priya");
-        store.Add("Agenda for Thursday", today.AddDays(2), owner: "Priya", meetingId: oneOnOne.Id);
+        store.Add("Agenda for Thursday", today.AddDays(2), owners: ["Priya"], meetingId: oneOnOne.Id);
+        store.Add("Pair on the release notes", today.AddDays(3), owners: ["Me", "Priya", "Sam", "Lee"], meetingId: oneOnOne.Id);
         var planning = meetings.Add("Quarterly planning", today.AddDays(4));
         meetings.Update(planning.Id, m => m.Attendees.AddRange(["Sam", "Priya", "Lee", "Ana", "Bo"]));
     }

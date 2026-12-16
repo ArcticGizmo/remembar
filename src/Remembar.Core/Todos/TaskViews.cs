@@ -50,18 +50,59 @@ public static class TaskViews
                     .All(word => haystack.Contains(word, StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>What a meeting's action typed as "me: …" or "@me …" is owned by: you (stored as no owner).</summary>
+    /// <summary>You, among a task's owners (a task that's only yours has none).</summary>
     public const string Me = "Me";
 
-    /// <summary>Yours: no one else's name on it. The list, the board, the strip and the start-up summary show only these,
-    /// unless you ask for everyone's.</summary>
-    public static bool IsMine(TodoItem item) => item.Owner is null;
+    /// <summary>The Tasks list's "whose" filter: yours (shared ones included).</summary>
+    public const string Mine = "";
 
-    /// <summary>Only your tasks, or all of them with <paramref name="everyone"/>.</summary>
-    public static IEnumerable<TodoItem> Visible(IEnumerable<TodoItem> items, bool everyone) => everyone ? items : items.Where(IsMine);
+    /// <summary>The Tasks list's "whose" filter: everyone's.</summary>
+    public const string Everyone = "*";
 
-    /// <summary>An action: from a meeting, or someone else's. The Actions tab lists these.</summary>
-    public static bool IsAction(TodoItem item) => item.MeetingId is not null || item.Owner is not null;
+    /// <summary>Owners as the store keeps them: trimmed, no blanks, "me" in any case as <see cref="Me"/>, each once (case
+    /// ignored, first spelling kept); just you is none at all.</summary>
+    public static List<string> NormaliseOwners(IEnumerable<string?> owners)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        List<string> list = owners.Select(o => (o ?? "").Trim()).Where(o => o.Length > 0)
+            .Select(o => o.Equals(Me, StringComparison.OrdinalIgnoreCase) ? Me : o)
+            .Where(seen.Add).ToList();
+        return list is [Me] ? [] : list;
+    }
+
+    /// <summary>Yours: no one's name on it, or yours among them. The strip, the palette and the start-up summary show only
+    /// these; the list and the board too, unless you pick everyone or someone.</summary>
+    public static bool IsMine(TodoItem item) => item.Owners.Count == 0 || item.Owners.Contains(Me);
+
+    /// <summary>Whether <paramref name="item"/> passes the "whose" filter: <see cref="Mine"/>, <see cref="Everyone"/>, or a
+    /// person's name (theirs, alone or shared).</summary>
+    public static bool IsFor(TodoItem item, string who) =>
+        who == Everyone || (who == Mine ? IsMine(item) : item.Owners.Contains(who, StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>The tasks passing the "whose" filter.</summary>
+    public static IEnumerable<TodoItem> Visible(IEnumerable<TodoItem> items, string who) => items.Where(t => IsFor(t, who));
+
+    /// <summary>Everyone (besides you) with a task, A to Z, one spelling each: the filter's chips, and who to suggest.</summary>
+    public static List<string> People(IEnumerable<TodoItem> items) =>
+        items.SelectMany(t => t.Owners).Where(o => o != Me)
+             .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
+
+    /// <summary>"you", "Priya", "you and Priya", "Priya, Sam and Lee": owners as words.</summary>
+    public static string OwnersText(IEnumerable<string> owners)
+    {
+        List<string> names = owners.Select(o => o == Me ? "you" : o).ToList();
+        return names.Count switch
+        {
+            0 => "you",
+            1 => names[0],
+            _ => string.Join(", ", names.Take(names.Count - 1)) + " and " + names[^1],
+        };
+    }
+
+    /// <summary>A person's initials for their chat head: "Priya" is "P", "Mary Jane" is "MJ" (two at most).</summary>
+    public static string Initials(string name) =>
+        string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => char.IsLetterOrDigit(w[0])).Take(2)
+            .Select(w => char.ToUpperInvariant(w[0])));
 
     /// <summary>
     /// Where an action stands at <paramref name="nowLocal"/>: done; overdue (past its due time, or a day past its date when
@@ -76,19 +117,6 @@ public static class TaskViews
         if (AnyRevisitDue(item, today)) return ActionState.Nudge;
         return ActionState.Open;
     }
-
-    /// <summary>The people actions belong to, for the Actions tab's filter: everyone named on one, A to Z.</summary>
-    public static List<string> Owners(IEnumerable<TodoItem> items) =>
-        items.Where(t => t.Owner is not null).Select(t => t.Owner!)
-             .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
-
-    /// <summary>The Actions tab's order: overdue, then due a nudge, then open, then done; within those, the soonest due
-    /// first (undated last), then the oldest.</summary>
-    public static IEnumerable<TodoItem> ActionOrder(IEnumerable<TodoItem> items, DateTime nowLocal, TimeOnly allDayTime) =>
-        items.OrderBy(t => State(t, nowLocal, allDayTime))
-             .ThenBy(t => t.DueDate is null)
-             .ThenBy(t => t.DuePoint(allDayTime) ?? DateTime.MaxValue)
-             .ThenBy(t => t.CreatedUtc);
 
     /// <summary>True when a flag's revisit date has arrived (today or earlier).</summary>
     public static bool RevisitDue(TaskFlag flag, DateOnly today) => flag.RevisitDate is { } d && d <= today;

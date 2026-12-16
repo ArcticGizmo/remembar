@@ -147,21 +147,22 @@ internal sealed class ItemEditor : Border
             (d, t) => Save(item => { item.FollowUpDate = d; item.FollowUpTime = t; }),
             placeholder: "No follow-up. Type “in 3 days”, “next mon 10am”…");
 
-        // Whose it is: empty is yours; a name makes it someone else's (off your list, still reminding you to chase it).
+        // Whose it is: empty is yours; names make it someone else's (off your list, still reminding you to chase it), and
+        // "me" among them shares it with you.
+        static string Shown(List<string> owners) => string.Join(", ", owners);
         var owner = new TextBox
         {
-            Text = _item.Owner ?? "",
-            PlaceholderText = "Yours. Type a name if it's someone else's",
+            Text = Shown(_item.Owners),
+            PlaceholderText = "Yours. Type names, comma-separated, if it's someone else's (add “me” to share it)",
             Width = 420,
             HorizontalAlignment = HorizontalAlignment.Left,
             Padding = new Thickness(8, 6),
         };
         void CommitOwner()
         {
-            string? name = string.IsNullOrWhiteSpace(owner.Text) ? null : owner.Text.Trim();
-            if (string.Equals(name, TaskViews.Me, StringComparison.OrdinalIgnoreCase)) name = null;
-            if (name != _item.Owner) Save(item => item.Owner = name);
-            owner.Text = _item.Owner ?? "";
+            List<string> names = TaskViews.NormaliseOwners((owner.Text ?? "").Split(','));
+            if (!names.SequenceEqual(_item.Owners)) Save(item => item.Owners = names);
+            owner.Text = Shown(_item.Owners);
         }
         owner.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; CommitOwner(); } };
         owner.LostFocus += (_, _) => CommitOwner();
@@ -839,7 +840,7 @@ internal sealed class ItemEditor : Border
     {
         string title = (_title.Text ?? "").Trim();
         if (title.Length == 0) { _title.Focus(); return; }
-        TodoItem created = _shell.Store.Add(title, _item.DueDate, _item.DueTime, _item.Notes, _item.Owner, _item.MeetingId,
+        TodoItem created = _shell.Store.Add(title, _item.DueDate, _item.DueTime, _item.Notes, _item.Owners, _item.MeetingId,
             _item.FollowUpDate, _item.FollowUpTime);
         _shell.Store.Update(created.Id, t =>
         {
