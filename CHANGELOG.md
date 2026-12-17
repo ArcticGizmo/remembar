@@ -7,18 +7,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-- Notes stay where you put them: sorted newest first by default, no longer by whatever you touched last
-- Sort notes by newest, oldest, last edited or name (it remembers)
-- Each note says when it was made and when it was last edited
-- A Meetings tab for minutes: title, when, who came, what was said
-- Meeting actions belong to someone: "Priya: check the numbers friday nudge wed" is Priya's, due Friday, chase on Wednesday
-- Tasks can be assigned to people (several, even), shown as chat heads; yours wear the special "me" one
-- A follow-up date on any task reminds you to nudge whoever has it
-- Mine · Everyone · Priya…: chips above the list (and the board) show who has what
-- Other people's tasks stay off your list, board and strip until you ask for them
-- Quick add knows people too: "Priya and Sam: send the deck friday nudge wed"
-- Attendees from earlier meetings are suggested as you type
-- Meetings show on the calendar, and an action links back to the meeting it came from
+---
+
+## [v0.1.4] - 2026-12-17
+
+- Notes sort by newest, oldest, last edited or name (it remembers)
+- Notes stay put while you type (no more leapfrogging to the top)
+- Each note shows when it was made and last edited
+- A Meetings tab: title, when, who came, the minutes
+- Past attendees suggested as you type
+- Meetings show on the calendar
+- Tasks can be assigned to people, several at once, as chat heads
+- Yours get the special "me" head
+- Follow-up dates remind you to nudge whoever has it
+- Mine · Everyone · Priya…: chips above the list and board
+- Other people's tasks stay off your list (until you ask)
+- "Priya and Sam: send the deck friday nudge wed" works in quick add and meetings
+- Actions link back to the meeting they came from
 
 ---
 
