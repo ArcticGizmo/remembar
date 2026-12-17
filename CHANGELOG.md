@@ -9,6 +9,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [v0.1.4] - 2026-12-17
+
+- Notes sort by newest, oldest, last edited or name (it remembers)
+- Notes stay put while you type (no more leapfrogging to the top)
+- Each note shows when it was made and last edited
+- A Meetings tab: title, when, who came, the minutes
+- Past attendees suggested as you type
+- Meetings show on the calendar
+- Tasks can be assigned to people, several at once, as chat heads
+- Yours get the special "me" head
+- Follow-up dates remind you to nudge whoever has it
+- Mine · Everyone · Priya…: chips above the list and board
+- Other people's tasks stay off your list (until you ask)
+- "Priya and Sam: send the deck friday nudge wed" works in quick add and meetings
+- Actions link back to the meeting they came from
+
+---
+
 ## [v0.1.3] - 2026-12-15
 
 - Notes have names, typed above the note (no longer borrowed from line one)

@@ -47,6 +47,8 @@ public static class TaskHistory
     public const string SessionUnlinked = "session-unlinked";
     public const string Ticked = "ticked";
     public const string Unticked = "unticked";
+    public const string Owners = "owners";
+    public const string FollowUp = "follow-up";
 
     /// <summary>Notes edited again within this long of the last edit fold into that entry (they save as you type).</summary>
     public static readonly TimeSpan NotesRun = TimeSpan.FromMinutes(10);
@@ -72,6 +74,9 @@ public static class TaskHistory
         }
         if (DueValue(before.DueDate, before.DueTime) is var d0 && DueValue(after.DueDate, after.DueTime) is var d1 && d0 != d1) Add(Due, d0, d1);
         if (before.Stage != after.Stage) Add(Stage, StageWord(before.Stage), StageWord(after.Stage));
+        if (OwnersValue(before.Owners) is var o0 && OwnersValue(after.Owners) is var o1 && o0 != o1) Add(Owners, o0, o1);
+        if (DueValue(before.FollowUpDate, before.FollowUpTime) is var f0 && DueValue(after.FollowUpDate, after.FollowUpTime) is var f1 && f0 != f1)
+            Add(FollowUp, f0, f1);
         if (MinutesValue(before.ReminderMinutes) is var r0 && MinutesValue(after.ReminderMinutes) is var r1 && r0 != r1) Add(Reminders, r0, r1);
         if (before.SnoozedUntilUtc != after.SnoozedUntilUtc && !(after.SnoozedUntilUtc is null && after.Completed))
             Add(Snoozed, Instant(before.SnoozedUntilUtc), Instant(after.SnoozedUntilUtc));
@@ -132,6 +137,10 @@ public static class TaskHistory
                  : e.From is null ? $"Due {When(e.To)}"
                  : $"Due {When(e.To)} (was {When(e.From)})",
             Stage => $"Status: {StageLabel(e.From)} → {StageLabel(e.To)}",
+            Owners => $"Assigned to {Whose(e.To)} (was {Whose(e.From)})",
+            FollowUp => e.To is null ? $"Follow-up removed (was {When(e.From)})"
+                      : e.From is null ? $"Follow up {When(e.To)}"
+                      : $"Follow up {When(e.To)} (was {When(e.From)})",
             Reminders => e.To is null ? "Reminders back to your defaults" : $"Reminders: {ReminderOffsets.Summary(ReadMinutes(e.To))}",
             Snoozed => e.To is null ? "Snooze cancelled"
                      : DateTime.TryParse(e.To, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTime until)
@@ -172,6 +181,11 @@ public static class TaskHistory
         TimeOnly? time = parts.Length > 1 && TimeOnly.TryParseExact(parts[1], "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out TimeOnly t) ? t : null;
         return new ParsedDue(date, time);
     }
+
+    // Owners stored raw, one per line; none is just you.
+    private static string? OwnersValue(List<string> owners) => owners.Count == 0 ? null : string.Join('\n', owners);
+
+    private static string Whose(string? value) => TaskViews.OwnersText(value?.Split('\n') ?? []);
 
     private static string? MinutesValue(List<int>? minutes) => minutes is null ? null : string.Join(",", minutes);
 

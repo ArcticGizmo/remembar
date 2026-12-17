@@ -8,7 +8,8 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
 ## Layout
 
 - `src/Remembar.Core/`: plain `net10.0`, no Win32, no Avalonia. `Todos/` (model, `TodoStore`, buckets, `CalendarMonth`:
-  the month grid's sums), `Notes/` (`NoteStore`: free-text notes in `notes.json`, apart from the tasks), `Markdown/`
+  the month grid's sums), `Notes/` (`NoteStore`: free-text notes in `notes.json`, apart from the tasks), `Meetings/` (`MeetingStore`: meeting
+  minutes in `meetings.json`; their actions are tasks), `Markdown/`
   (the markdown of notes: `MdBlocks` lines into blocks, `MdInline` a line's runs, `MdEdit` the editor's rules,
   `MdChecklist` the `- [ ]` boxes, `LinkTargets` what a link points at),
   `Parsing/` (`DueParser`, `DueFormat`), `Reminders/` (planner, digest, snooze), `Settings/`, `Store/`
@@ -26,8 +27,8 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
   `InstallChannel` + `IUpdater`, the Velopack updater, `ClaudeSessions`: sessions read off the UI thread), `Views/` (`QuickAddWindow` the
   palette, `StripWindow` + `DigestCard` the strip and its start-up summary, `MainWindow` (title bar with back/forward and
   tabs; browser-style history via Core `Navigation/History`, pages changing through `SlideFade`) with
-  `TasksView` (the list), `KanbanView` (the board, hand-rolled drag), `CalendarView` (the month grid), `NotesView`
-  (notes, saved as you type) and `SettingsPage`; a task opens full view
+  `TasksView` (the list), `KanbanView` (the board, hand-rolled drag), `CalendarView` (the month grid, tasks and meetings),
+  `MeetingsView` (meeting minutes and their actions, rows from `ActionRows`), `NotesView` (notes, saved as you type) and `SettingsPage`; a task opens full view
   in `ItemEditor` (using `DueField`, `ReminderListEditor`, `MarkdownEditor` and `SessionsPanel`) over whichever tab it
   came from; `MarkdownEditor` (rows of `RichLine`, a line edited as rich text) is the notes' editor in both places; and
   `Ui`: token brushes, vector `Icons`, bucket icon/label/colour, shared control shapes), `Notifications/WindowsToastNotifier`, `Rendering/HeadlessRenderer`.
@@ -116,6 +117,27 @@ milestones are in `docs/plan.md`; read it before starting a milestone.
   one not named is "Unnamed (n)" (`NoteText.Unnamed`, the next free n), which is also what notes from before names
   (file version 1) get on load. Name and text save as you type (debounced, and on leaving it); a new one is a draft
   until something's typed, and one left with no text and an "Unnamed (n)" name is deleted.
+- **Meetings are not notes; their actions are tasks.** A `Meeting` (Core `Remembar.Meetings`, `meetings.json`) has a
+  title, a local day and optional time, attendees (trimmed, never repeated, case ignored) and markdown minutes. An
+  action is a `TodoItem` with `MeetingId` pointing at it (`MeetingText.Actions` lists them); there's no separate action
+  model (one was tried and dropped, 2026-12-16: it duplicated due dates, done and reminders). Typed actions are read by
+  `TaskEntry.Parse`, as quick add's are (see below). Deleting a meeting clears `MeetingId` on its actions, which stay. A meeting left with
+  nothing in it (`MeetingText.IsBlank`, no actions) is deleted on leaving it. Meetings themselves are app only (not on
+  the pipe). The Calendar shows meetings beside tasks through Core `CalendarMonth.Entries`.
+- **A task can be assigned to other people.** `TodoItem.Owners` is a list of names: empty is just yours, and
+  `TaskViews.Me` among names is shared with you (`TaskViews.NormaliseOwners`: trimmed, each once, "me" in any case is
+  `Me`, `[Me]` alone is `[]`; the old single `Owner` is read from older files and folded in). There's no separate action
+  type or tab (one was built and dropped, 2026-12-16): an action is a task. Other people's tasks still remind you (due,
+  and `FollowUpDate`/`FollowUpTime`: a reminder of its own, `ReminderKind.FollowUp`, key `follow|<point>`, toasted as
+  "Nudge <owners>"), but stay off your own views: the Tasks list's "whose" chips (`TaskViews.Mine`/`Everyone`/a name,
+  `TaskViews.IsFor`; Mine vs Everyone is kept in `ShowEveryonesTasks`, a person isn't) filter the list and the board
+  (search finds everyone's), and the strip, palette, tray tooltip, start-up summary and the Tasks tab's count use
+  `TaskViews.IsMine`. Rows show `Ui.ChatHeads` (initials in a colour picked from the name; yours is an accent ring with
+  a person), `Ui.FollowUpBadge` (amber when `TaskViews.State` says it's time to nudge) and `Ui.MeetingLink`. Quick add
+  and a meeting's action box both read entries with Core `TaskEntry.Parse`: "Priya: …", "Priya and Sam: …" (only names
+  already known, so "Note: …" stays words), "@name …" (anyone), "@me", then the due, then "nudge/follow up <date>";
+  tested in `ActionTests`. Owners and follow-up are audited (`TaskHistory.Owners`/`FollowUp`) and in `TaskSnapshot`
+  (`owners`, `followUp`, `followUpTime`, left out when empty).
 - **Windows talk to the app through `IAppShell`**, never `App` directly: the store, settings, `SaveSettings()`
   (persists and applies live: theme, reminder schedule), hotkey rebinding, and opening the palette or a window. The
   headless renderer supplies a fake shell; that's what keeps every window renderable offscreen.

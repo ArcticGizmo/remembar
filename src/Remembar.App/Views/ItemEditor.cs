@@ -57,8 +57,9 @@ internal sealed class ItemEditor : Border
     /// <param name="back">Returns to the tab; given the new task's id when a draft was created, else null.</param>
     /// <param name="backLabel">The tab the back link names ("Tasks", "Kanban").</param>
     /// <param name="draftDue">A new task's due date and time to start from (a double-click on a calendar day).</param>
+    /// <param name="openMeeting">Opens a meeting: an action from one links back to it.</param>
     public ItemEditor(IAppShell shell, TodoItem? item, Action<string?> back, string backLabel = "Tasks",
-        (DateOnly Date, TimeOnly? Time)? draftDue = null)
+        (DateOnly Date, TimeOnly? Time)? draftDue = null, Action<string>? openMeeting = null)
     {
         _shell = shell;
         _draft = item is null;
@@ -141,6 +142,31 @@ internal sealed class ItemEditor : Border
         _chip.Click += (_, _) => OpenReminders();
         var dueRow = new StackPanel { Orientation = Orientation.Horizontal, Children = { due, _chip } };
 
+        // When to check on it: a reminder of its own (a nudge, for someone else's).
+        var followUp = new DueField(_item.FollowUpDate, _item.FollowUpTime, shell.Settings.AllDayReminderTime,
+            (d, t) => Save(item => { item.FollowUpDate = d; item.FollowUpTime = t; }),
+            placeholder: "No follow-up. Type “in 3 days”, “next mon 10am”…");
+
+        // Whose it is: empty is yours; names make it someone else's (off your list, still reminding you to chase it), and
+        // "me" among them shares it with you.
+        static string Shown(List<string> owners) => string.Join(", ", owners);
+        var owner = new TextBox
+        {
+            Text = Shown(_item.Owners),
+            PlaceholderText = "Yours. Type names, comma-separated, if it's someone else's (add “me” to share it)",
+            Width = 420,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Padding = new Thickness(8, 6),
+        };
+        void CommitOwner()
+        {
+            List<string> names = TaskViews.NormaliseOwners((owner.Text ?? "").Split(','));
+            if (!names.SequenceEqual(_item.Owners)) Save(item => item.Owners = names);
+            owner.Text = Shown(_item.Owners);
+        }
+        owner.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; CommitOwner(); } };
+        owner.LostFocus += (_, _) => CommitOwner();
+
         var body = new StackPanel
         {
             Spacing = 4,
@@ -152,8 +178,13 @@ internal sealed class ItemEditor : Border
                 Header(),
                 _title,
                 _titleActions,
+                MeetingLink(openMeeting),
                 Ui.Caption("Due"),
                 dueRow,
+                Ui.Caption("Follow up", new Thickness(0, 8, 0, 0)),
+                followUp,
+                Ui.Caption("Whose", new Thickness(0, 8, 0, 0)),
+                owner,
                 _snooze,
                 _flags,
                 notesHeader,
@@ -296,6 +327,36 @@ internal sealed class ItemEditor : Border
             more.Click += (_, _) => { _showAllActivity = !_showAllActivity; PaintActivity(); };
             _activity.Children.Add(more);
         }
+    }
+
+    // Tracking an action from a meeting: which, and a way back to it. Empty (and taking no room) for any other task.
+    private Control MeetingLink(Action<string>? openMeeting)
+    {
+        if (_item.MeetingId is not { } id || openMeeting is null || _shell.Meetings.Get(id) is not { } meeting) return new Panel();
+        string when = DueFormat.Day(meeting.Date, DateOnly.FromDateTime(DateTime.Now), CultureInfo.CurrentCulture);
+        var link = new Button
+        {
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(2, 2, 6, 2),
+            Margin = new Thickness(0, 2, 0, 4),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                Children =
+                {
+                    Ui.Icon(Icons.Meeting, 14, ThemeTokens.Accent),
+                    new TextBlock { Text = "An action from", FontSize = 12.5, Foreground = Ui.Brush(ThemeTokens.TextMuted), VerticalAlignment = VerticalAlignment.Center },
+                    new TextBlock { Text = $"{Remembar.Meetings.MeetingText.Title(meeting)}, {when}", FontSize = 12.5, Foreground = Ui.Brush(ThemeTokens.Link), VerticalAlignment = VerticalAlignment.Center },
+                },
+            },
+        };
+        ToolTip.SetTip(link, "Open the meeting");
+        link.Click += (_, _) => openMeeting(id);
+        return link;
     }
 
     // ── Header: back, then status, Flag and ⋯ ─────────────────────────────────────────────────────────────
@@ -779,7 +840,8 @@ internal sealed class ItemEditor : Border
     {
         string title = (_title.Text ?? "").Trim();
         if (title.Length == 0) { _title.Focus(); return; }
-        TodoItem created = _shell.Store.Add(title, _item.DueDate, _item.DueTime, _item.Notes);
+        TodoItem created = _shell.Store.Add(title, _item.DueDate, _item.DueTime, _item.Notes, _item.Owners, _item.MeetingId,
+            _item.FollowUpDate, _item.FollowUpTime);
         _shell.Store.Update(created.Id, t =>
         {
             t.ReminderMinutes = _item.ReminderMinutes;

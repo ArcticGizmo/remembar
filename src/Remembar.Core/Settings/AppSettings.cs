@@ -53,6 +53,13 @@ public sealed class AppSettings
     /// <summary>Where a linked session that isn't running opens: Remembar's own terminal launch, or through perch (when
     /// it's installed; otherwise Remembar's).</summary>
     public SessionOpener OpenSessionsWith { get; set; } = SessionOpener.Terminal;
+
+    /// <summary>The Tasks list and the board show other people's tasks (meeting actions) too. Off: only yours. The strip
+    /// and the start-up summary are always only yours.</summary>
+    public bool ShowEveryonesTasks { get; set; }
+
+    /// <summary>The Notes list's order, as last picked there.</summary>
+    public Notes.NoteSort NoteSort { get; set; } = Notes.NoteSort.Created;
 }
 
 /// <summary>What resumes a stopped Claude session.</summary>

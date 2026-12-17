@@ -302,6 +302,150 @@ internal static class Ui
         };
     }
 
+    /// <summary>When to follow a task up: an hourglass and the day, amber once it's time for a nudge. Null when it has no
+    /// follow-up or it's done.</summary>
+    public static Control? FollowUpBadge(Remembar.Todos.TodoItem item, DateTime now, TimeOnly allDayTime)
+    {
+        if (item.Completed || item.FollowUpDate is not { } date) return null;
+        bool due = item.FollowUpPoint(allDayTime) <= now;
+        string token = due ? ThemeTokens.Warning : ThemeTokens.TextMuted;
+        var badge = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 3,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                Icon(Icons.Waiting, 12, token),
+                new TextBlock
+                {
+                    Text = Remembar.Parsing.DueFormat.Due(date, item.FollowUpTime, DateOnly.FromDateTime(now), System.Globalization.CultureInfo.CurrentCulture),
+                    FontSize = 12,
+                    Foreground = Brush(token),
+                    VerticalAlignment = VerticalAlignment.Center,
+                },
+            },
+        };
+        ToolTip.SetTip(badge, due ? $"Time to nudge {Remembar.Todos.TaskViews.OwnersText(item.Owners.Where(o => o != Remembar.Todos.TaskViews.Me))}" : "Follow up then");
+        return badge;
+    }
+
+    /// <summary>The meeting a task came from, as a small link that opens it. Null when it's from none.</summary>
+    public static Control? MeetingLink(Remembar.App.Services.IAppShell shell, Remembar.Todos.TodoItem item, Action<string> openMeeting, double maxWidth = 150)
+    {
+        if (item.MeetingId is not { } id || shell.Meetings.Get(id) is not { } meeting) return null;
+        var link = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 4,
+            VerticalAlignment = VerticalAlignment.Center,
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Children =
+            {
+                Icon(Icons.Meeting, 12, ThemeTokens.Link),
+                new TextBlock
+                {
+                    Text = Remembar.Meetings.MeetingText.Title(meeting),
+                    FontSize = 12,
+                    MaxWidth = maxWidth,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    Foreground = Brush(ThemeTokens.Link),
+                    VerticalAlignment = VerticalAlignment.Center,
+                },
+            },
+        };
+        ToolTip.SetTip(link, $"From “{Remembar.Meetings.MeetingText.Title(meeting)}”. Click to open it");
+        link.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(link).Properties.IsLeftButtonPressed) return;
+            e.Handled = true;
+            openMeeting(id);
+        };
+        return link;
+    }
+
+    // A person's colour, picked from their name so it's the same everywhere. Solid, with the accent's ink on it.
+    private static readonly string[] HeadColours = [ThemeTokens.Info, ThemeTokens.Success, ThemeTokens.Warning, ThemeTokens.Danger];
+
+    /// <summary>
+    /// Who a task is assigned to, as chat heads: a circle of initials per person, overlapping, three at most then "+N".
+    /// Yours (no one, or you among them) is a head of its own: a ring in the accent with a person in it, unlike anyone's.
+    /// </summary>
+    public static Control ChatHeads(IReadOnlyList<string> owners, double size = 22)
+    {
+        IReadOnlyList<string> people = owners.Count == 0 ? [Remembar.Todos.TaskViews.Me] : owners;
+        var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        // You first, then the rest as they were added.
+        List<string> ordered = people.OrderBy(p => p == Remembar.Todos.TaskViews.Me ? 0 : 1).ToList();
+        int shown = ordered.Count > 3 ? 2 : ordered.Count;
+        for (int i = 0; i < shown; i++)
+        {
+            Border head = Head(ordered[i], size);
+            if (i > 0) head.Margin = new Thickness(-size * 0.3, 0, 0, 0);
+            row.Children.Add(head);
+        }
+        if (ordered.Count > shown)
+        {
+            Border more = Circle(size, ThemeTokens.SurfaceRaised, new TextBlock
+            {
+                Text = $"+{ordered.Count - shown}",
+                FontSize = size * 0.42,
+                FontWeight = FontWeight.SemiBold,
+                Foreground = Brush(ThemeTokens.TextMuted),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+            more.Margin = new Thickness(-size * 0.3, 0, 0, 0);
+            row.Children.Add(more);
+        }
+        ToolTip.SetTip(row, owners.Count == 0 ? "Yours" : $"Assigned to {Remembar.Todos.TaskViews.OwnersText(owners)}");
+        return row;
+    }
+
+    private static Border Head(string name, double size)
+    {
+        if (name == Remembar.Todos.TaskViews.Me)
+        {
+            PathIcon me = Icon(Icons.Person, size * 0.6, ThemeTokens.Accent);
+            me.HorizontalAlignment = HorizontalAlignment.Center;
+            me.VerticalAlignment = VerticalAlignment.Center;
+            Border ring = Circle(size, ThemeTokens.AccentMuted, me);
+            ring.BorderBrush = Brush(ThemeTokens.Accent);
+            ring.BorderThickness = new Thickness(1.5);
+            return ring;
+        }
+        string initials = Remembar.Todos.TaskViews.Initials(name);
+        return Circle(size, HeadColours[ColourIndex(name)], new TextBlock
+        {
+            Text = initials,
+            FontSize = size * (initials.Length > 1 ? 0.4 : 0.48),
+            FontWeight = FontWeight.Bold,
+            Foreground = Brush(ThemeTokens.OnAccent),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+    }
+
+    // A ring in the surface colour separates overlapping heads.
+    private static Border Circle(double size, string back, Control child) => new()
+    {
+        Width = size,
+        Height = size,
+        CornerRadius = new CornerRadius(size / 2),
+        Background = Brush(back),
+        BorderBrush = Brush(ThemeTokens.Surface),
+        BorderThickness = new Thickness(1.5),
+        Child = child,
+    };
+
+    // Stable across runs (string.GetHashCode isn't): the same name, the same colour.
+    private static int ColourIndex(string name)
+    {
+        int sum = 0;
+        foreach (char c in name.ToLowerInvariant()) sum = unchecked(sum * 31 + c);
+        return (int)((uint)sum % (uint)HeadColours.Length);
+    }
+
     /// <summary>A round "mark done" target, filling on hover.</summary>
     public static Border CheckCircle(Action onClick)
     {
@@ -354,6 +498,9 @@ internal static class Icons
     public const string Back = "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z";
     public const string Forward = "M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z";
     public const string Notes = "M3 18h12v-2H3v2zM3 6v2h18V6H3zm0 7h18v-2H3v2z";
+    public const string Meeting = "M12 12.75c1.63 0 3.07.39 4.24.9 1.08.48 1.76 1.56 1.76 2.73V18H6v-1.61c0-1.18.68-2.26 1.76-2.73 1.17-.52 2.61-.91 4.24-.91zM4 13c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm1.13 1.1c-.37-.06-.74-.1-1.13-.1-.99 0-1.93.21-2.78.58C.48 14.9 0 15.62 0 16.43V18h4.5v-1.61c0-.83.23-1.61.63-2.29zM20 13c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm4 3.43c0-.81-.48-1.53-1.22-1.85-.85-.37-1.79-.58-2.78-.58-.39 0-.76.04-1.13.1.4.68.63 1.46.63 2.29V18H24v-1.57zM12 6c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3z";
+    public const string Person = "M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z";
+    public const string Sort = "M3 18h6v-2H3v2zM3 6v2h18V6H3zm0 7h12v-2H3v2z";
     // A note with a pencil (Material Design Icons' note-edit-outline): the strip's new-note button.
     public const string NoteEdit = "M18.13 12L19.39 10.74C19.83 10.3 20.39 10.06 21 10V9L15 3H5C3.89 3 3 3.89 3 5V19C3 20.1 3.89 21 5 21H11V19.13L11.13 19H5V5H12V12H18.13M14 4.5L19.5 10H14V4.5M19.13 13.83L21.17 15.87L15.04 22H13V19.96L19.13 13.83M22.85 14.19L21.87 15.17L19.83 13.13L20.81 12.15C21 11.95 21.33 11.95 21.53 12.15L22.85 13.47C23.05 13.67 23.05 14 22.85 14.19Z";
     public const string ChevronLeft = "M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z";

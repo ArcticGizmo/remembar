@@ -34,7 +34,8 @@ internal static class HeadlessRenderer
 
         ThemeManager.Initialize(Application.Current!, PaletteCatalog.Find(themeId ?? "aurora-dark") ?? PaletteCatalog.Default);
 
-        var shell = new RenderShell(SampleStore(), SampleNotes());
+        var shell = new RenderShell(SampleStore(), SampleNotes(), Remembar.Meetings.MeetingStore.Load());
+        SampleMeetings(shell.Meetings, shell.Store);
         ((FakeSessions)shell.Sessions).Store = shell.Store;
 
         // The palette
@@ -45,6 +46,8 @@ internal static class HeadlessRenderer
         Capture(palette, outDir, "palette_typing_timed.png");
         palette.PoseForRender("renew rego on the 14th", selected: -1);
         Capture(palette, outDir, "palette_typing_allday.png");
+        palette.PoseForRender("Priya and Sam: send the deck friday nudge wed", selected: -1); // for someone else, with a nudge
+        Capture(palette, outDir, "palette_typing_owners.png");
 
         // Page transitions, run for real: a burst of navigation mid-slide (the same tab instance leaving one presenter
         // as it enters the other) must not throw, and must settle on the last page.
@@ -107,6 +110,9 @@ internal static class HeadlessRenderer
         main.PoseSearch("book");
         Capture(main, outDir, "main_notes_search.png");
         main.PoseSearch("");
+        main.Notes.PoseSort(Remembar.Notes.NoteSort.Edited); // the one written in last jumps to the top
+        Capture(main, outDir, "main_notes_sorted_edited.png");
+        main.Notes.PoseSort(Remembar.Notes.NoteSort.Created);
         main.NewNote();
         Capture(main, outDir, "main_notes_new.png");
         main.Notes.PoseTyping("Things to ask at the 1:1", "- [ ] Whether the ARM64 build can ship by default\n- [ ] Time off in January");
@@ -175,6 +181,44 @@ internal static class HeadlessRenderer
         Press(Avalonia.Input.Key.Back, Avalonia.Input.RawInputModifiers.Control);
         Capture(main, outDir, "main_notes_ctrl_backspace.png");
         Press(Avalonia.Input.Key.Escape);
+        // Meetings: one with minutes and actions, someone being added (suggested from earlier meetings), an action being
+        // typed, an action open full view (linking back), a new meeting filled in, the delete prompt.
+        string review = shell.Meetings.All.First(m => m.Title == "Design review").Id;
+        main.Navigate(MainPage.Meetings);
+        main.OpenMeeting(review);
+        Capture(main, outDir, "main_meetings.png");
+        main.Meetings.PoseTypingPerson("an");
+        Capture(main, outDir, "main_meetings_suggest.png");
+        main.Meetings.PoseTypingPerson("");
+        main.Meetings.PoseTypingAction("Lee: send the budget next tue nudge mon");
+        Capture(main, outDir, "main_meetings_action_typing.png");
+        main.Meetings.PoseTypingAction("");
+        main.OpenTask(shell.Store.All.First(t => t.Title.StartsWith("ARM64")).Id); // an action open: whose, follow-up, its meeting
+        Capture(main, outDir, "main_meetings_task.png");
+        main.PoseBack();
+        main.NewMeeting();
+        Capture(main, outDir, "main_meetings_new.png");
+        main.Meetings.PoseTyping("Sprint retro", "## Went well\n- The ARM64 build\n## To change\n- Fewer meetings (noted, in a meeting)",
+            ["Sam", "lee"], ["@me write up the retro tomorrow", "lee: share the retro board with Ana friday nudge thu", "Fix the flaky build"]);
+        Capture(main, outDir, "main_meetings_typed.png");
+        main.Meetings.PoseDelete();
+        Capture(main, outDir, "main_meetings_delete.png");
+        main.Meetings.HandleEscape();
+        main.PoseSearch("planning");
+        Capture(main, outDir, "main_meetings_search.png");
+        main.PoseSearch("");
+        // Whose: everyone's (chat heads, follow-ups, meetings), one person's (shared ones too), then back to yours; the
+        // board follows.
+        main.Navigate(MainPage.Tasks);
+        main.Tasks.PoseWho(TaskViews.Everyone);
+        Capture(main, outDir, "main_tasks_everyone.png");
+        main.Tasks.PoseWho("Priya");
+        Capture(main, outDir, "main_tasks_priya.png");
+        main.Navigate(MainPage.Kanban);
+        Capture(main, outDir, "main_kanban_priya.png");
+        main.Navigate(MainPage.Tasks);
+        main.Tasks.PoseWho(TaskViews.Mine);
+
         // Markdown notes on a task: as they read, a line being edited, then the markdown itself. Tall, to show them all.
         double height = main.Height;
         main.Height = 1250;
@@ -387,6 +431,9 @@ internal static class HeadlessRenderer
         shell.Notes.DeleteWhere(_ => true);
         empty.Navigate(MainPage.Notes);
         Capture(empty, outDir, "main_notes_empty.png");
+        foreach (var m in shell.Meetings.All.ToList()) shell.Meetings.Delete(m.Id);
+        empty.Navigate(MainPage.Meetings);
+        Capture(empty, outDir, "main_meetings_empty.png");
         empty.Close();
 
         palette.AllowClose = true;
@@ -480,25 +527,52 @@ internal static class HeadlessRenderer
     private static Remembar.Notes.NoteStore SampleNotes()
     {
         var notes = Remembar.Notes.NoteStore.Load();
-        (string? Name, string Text, TimeSpan Ago)[] samples =
+        (string? Name, string Text, TimeSpan Ago, TimeSpan EditedAgo)[] samples =
         [
-            (null, "A book for Sam (the new Le Guin?), seeds for Mum, something for the office secret santa", TimeSpan.FromDays(6)), // from before names
-            ("Strip ideas", "A quiet mode for meetings. Maybe a count of notes too, or is that one bar too many?", TimeSpan.FromDays(1)),
-            ("Podcast Dave mentioned", "The one about the **history of maps**: https://example.com/maps-podcast\n- [x] Find the first episode\n- [ ] Ask Dave which app he uses", TimeSpan.FromHours(2)),
+            (null, "A book for Sam (the new Le Guin?), seeds for Mum, something for the office secret santa", TimeSpan.FromDays(6), TimeSpan.FromDays(6)), // from before names
+            ("Strip ideas", "A quiet mode for meetings. Maybe a count of notes too, or is that one bar too many?", TimeSpan.FromDays(1), TimeSpan.FromDays(1)),
+            ("Podcast Dave mentioned", "The one about the **history of maps**: https://example.com/maps-podcast\n- [x] Find the first episode\n- [ ] Ask Dave which app he uses", TimeSpan.FromDays(3), TimeSpan.FromHours(2)),
         ];
-        foreach ((string? name, string text, TimeSpan ago) in samples)
+        foreach ((string? name, string text, TimeSpan ago, TimeSpan editedAgo) in samples)
         {
             Remembar.Notes.Note n = notes.Add(name, text);
-            n.CreatedUtc = n.UpdatedUtc = DateTime.UtcNow - ago; // render only: spread them out in time
+            n.CreatedUtc = DateTime.UtcNow - ago; // render only: spread them out in time
+            n.UpdatedUtc = DateTime.UtcNow - editedAgo;
         }
         return notes;
     }
 
+    // Meetings around today: one past with minutes and actions (one waiting on someone, one done), one today, one coming.
+    private static void SampleMeetings(Remembar.Meetings.MeetingStore meetings, TodoStore store)
+    {
+        DateOnly today = DateOnly.FromDateTime(DateTime.Now);
+        var review = meetings.Add("Design review", today.AddDays(-2), new TimeOnly(10, 0));
+        meetings.Update(review.Id, m =>
+        {
+            m.Attendees.AddRange(["Sam", "Priya", "Lee"]);
+            m.Notes = "## Decided\n- The strip keeps its **+** at the end\n- Meetings get their own tab\n## Open\n- [ ] Does the calendar need a week view?";
+        });
+        // Mine; Priya's, overdue; Lee's, due a nudge; Sam's, done.
+        store.Add("Send Sam the updated mockups", today.AddDays(1), meetingId: review.Id);
+        store.Add("ARM64 start-up numbers", today.AddDays(-1), owners: ["Priya"], meetingId: review.Id, followUpDate: today.AddDays(1));
+        store.Add("Check the strip on a second monitor", today.AddDays(4), owners: ["Lee"], meetingId: review.Id, followUpDate: today);
+        TodoItem room = store.Add("Book the room for next time", today.AddDays(-1), owners: ["Sam"], meetingId: review.Id);
+        store.SetCompleted(room.Id, true);
+
+        var oneOnOne = meetings.Add("1:1 with Priya", today, new TimeOnly(14, 30));
+        meetings.AddAttendee(oneOnOne.Id, "Priya");
+        store.Add("Agenda for Thursday", today.AddDays(2), owners: ["Priya"], meetingId: oneOnOne.Id);
+        store.Add("Pair on the release notes", today.AddDays(3), owners: ["Me", "Priya", "Sam", "Lee"], meetingId: oneOnOne.Id);
+        var planning = meetings.Add("Quarterly planning", today.AddDays(4));
+        meetings.Update(planning.Id, m => m.Attendees.AddRange(["Sam", "Priya", "Lee", "Ana", "Bo"]));
+    }
+
     /// <summary>The app as the windows see it, minus everything that would touch the OS.</summary>
-    private sealed class RenderShell(TodoStore store, Remembar.Notes.NoteStore notes) : IAppShell
+    private sealed class RenderShell(TodoStore store, Remembar.Notes.NoteStore notes, Remembar.Meetings.MeetingStore meetings) : IAppShell
     {
         public TodoStore Store { get; } = store;
         public Remembar.Notes.NoteStore Notes { get; } = notes;
+        public Remembar.Meetings.MeetingStore Meetings { get; } = meetings;
         public AppSettings Settings { get; } = new()
         {
             ClaudeConfigDirs = [@"C:\Users\you\.claude-envs\envs\work", @"C:\Users\you\.claude-envs\envs\personal"],

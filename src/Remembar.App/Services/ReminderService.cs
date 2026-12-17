@@ -58,7 +58,7 @@ internal sealed class ReminderService : IDisposable
     public void ShowDigest(DateTime nowLocal)
     {
         AppSettings s = _settings();
-        Digest digest = Digest.Build(_store.All, nowLocal, s.DefaultReminderMinutes, s.AllDayReminderTime);
+        Digest digest = Digest.Build(_store.All.Where(TaskViews.IsMine), nowLocal, s.DefaultReminderMinutes, s.AllDayReminderTime);
         if (digest.IsEmpty) return;
         string body = string.Join(Environment.NewLine, digest.Lines(nowLocal, CultureInfo.CurrentCulture));
         _notifier?.ShowInfo(digest.Headline, body, NotificationActions.Open, DigestTag);
@@ -73,6 +73,16 @@ internal sealed class ReminderService : IDisposable
         return flag.Kind == FlagKind.WaitingOn ? $"{what} since {when}" : $"{what}, since {when}";
     }
 
+    // The people on a task besides you.
+    private static List<string> Others(TodoItem item) => item.Owners.Where(o => o != TaskViews.Me).ToList();
+
+    // Someone else's task says whose it is: "Priya: Check the numbers" (not when it's shared with you: it's yours too).
+    private static string OwnerPrefix(TodoItem item) => TaskViews.IsMine(item) ? "" : $"{TaskViews.OwnersText(item.Owners)}: ";
+
+    // "Due Fri 19 Dec" when it has a due date (or "Overdue: was due …"), else just that it's time to check.
+    private static string FollowUpBody(TodoItem item, DateTime now) =>
+        item.DueDate is null ? "Time to check how it's going." : DueFormat.ReminderBody(item, now, CultureInfo.CurrentCulture);
+
     private void Fire()
     {
         if (_firing) return;
@@ -83,9 +93,14 @@ internal sealed class ReminderService : IDisposable
             DateTime now = DateTime.Now;
             ReminderPass pass = ReminderPlanner.Due(_store.All, now, DateTime.UtcNow, s.DefaultReminderMinutes, s.AllDayReminderTime);
             foreach (DueReminder due in pass.Show)
-                _notifier?.ShowReminder(due is { Kind: ReminderKind.Revisit, Flag: { } flag }
-                    ? new ReminderNotice(due.Item.Id, $"Revisit: {due.Item.Title}", RevisitBody(flag), flag.Id)
-                    : new ReminderNotice(due.Item.Id, due.Item.Title, DueFormat.ReminderBody(due.Item, now, CultureInfo.CurrentCulture)));
+                _notifier?.ShowReminder(due switch
+                {
+                    { Kind: ReminderKind.Revisit, Flag: { } flag } => new ReminderNotice(due.Item.Id, $"Revisit: {due.Item.Title}", RevisitBody(flag), flag.Id),
+                    { Kind: ReminderKind.FollowUp } => new ReminderNotice(due.Item.Id,
+                        Others(due.Item) is { Count: > 0 } who ? $"Nudge {TaskViews.OwnersText(who)}: {due.Item.Title}" : $"Follow up: {due.Item.Title}",
+                        FollowUpBody(due.Item, now)),
+                    _ => new ReminderNotice(due.Item.Id, OwnerPrefix(due.Item) + due.Item.Title, DueFormat.ReminderBody(due.Item, now, CultureInfo.CurrentCulture)),
+                });
             if (pass.Record.Count > 0) _store.MarkFired(pass.Record);
         }
         catch (Exception ex) { Diagnostics.Swallowed(ex, "ReminderService.Fire"); }

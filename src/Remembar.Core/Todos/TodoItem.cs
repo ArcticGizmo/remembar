@@ -112,6 +112,24 @@ public sealed class TodoItem
     /// <summary>The Claude Code sessions linked to it, in the order they were linked.</summary>
     public List<SessionLink> Sessions { get; set; } = [];
 
+    /// <summary>Who it's assigned to: empty for just you; otherwise their names, with <see cref="TaskViews.Me"/> among them
+    /// when it's shared with you. Someone else's task (a meeting's action, usually) still reminds you, so you can chase it,
+    /// but stays off your own list unless you ask (<see cref="TaskViews.IsMine"/>).</summary>
+    public List<string> Owners { get; set; } = [];
+
+    /// <summary>Legacy: a single owner, from files written before tasks could have several. Folded into
+    /// <see cref="Owners"/> by the store; always null in memory after a load.</summary>
+    public string? Owner { get; set; }
+
+    /// <summary>The meeting it's an action from (<see cref="Meetings.Meeting.Id"/>), or null.</summary>
+    public string? MeetingId { get; set; }
+
+    /// <summary>When to check on it (wall-clock local), or null: a reminder of its own, for a nudge. A date alone means the
+    /// start of your day.</summary>
+    public DateOnly? FollowUpDate { get; set; }
+
+    public TimeOnly? FollowUpTime { get; set; }
+
     /// <summary>What happened to it, oldest first (see <see cref="TaskHistory"/>). Recorded by the store.</summary>
     public List<TaskEvent> History { get; set; } = [];
 
@@ -135,6 +153,10 @@ public sealed class TodoItem
     public DateTime? DuePoint(TimeOnly allDayTime) =>
         DueDate is { } d ? d.ToDateTime(DueTime ?? allDayTime) : null;
 
+    /// <summary>The local instant its follow-up reminder fires: its time, or <paramref name="allDayTime"/> on its date.</summary>
+    public DateTime? FollowUpPoint(TimeOnly allDayTime) =>
+        FollowUpDate is { } d ? d.ToDateTime(FollowUpTime ?? allDayTime) : null;
+
     public TodoItem Clone() => new()
     {
         Id = Id,
@@ -147,6 +169,11 @@ public sealed class TodoItem
         Stage = Stage,
         Flags = Flags.Select(fl => fl.Clone()).ToList(),
         Sessions = Sessions.Select(s => s.Clone()).ToList(),
+        Owners = [.. Owners],
+        Owner = Owner,
+        MeetingId = MeetingId,
+        FollowUpDate = FollowUpDate,
+        FollowUpTime = FollowUpTime,
         History = History.Select(e => e.Clone()).ToList(),
         Waiting = Waiting?.Clone(),
         FiredReminders = [.. FiredReminders],

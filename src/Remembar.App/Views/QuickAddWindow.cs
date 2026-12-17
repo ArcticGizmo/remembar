@@ -44,6 +44,9 @@ internal sealed class QuickAddWindow : Window
     private readonly Flyout _dueFlyout;
 
     private DueParse? _parse;
+    private ParsedEntry? _entry;      // the whole of what's typed: who it's for and when to follow up, besides the date
+    private readonly Border _whoChip;
+    private readonly StackPanel _whoContent = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
     // The chip's flyout overrides what was typed: a different date, or (null) no date at all.
     private bool _dueOverridden;
     private ParsedDue? _overrideDue;
@@ -107,11 +110,21 @@ internal sealed class QuickAddWindow : Window
             _dueFlyout.Content = BuildDuePicker();
             _dueFlyout.ShowAt(_chip);
         };
+        // Who it's for ("Priya: …", "@sam …") and when to nudge them ("… nudge wed"), as read.
+        _whoChip = new Border
+        {
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(4, 2, 9, 2),
+            Background = Brush(ThemeTokens.SurfaceRaised),
+            Child = _whoContent,
+            IsVisible = false,
+        };
         var chipRow = new StackPanel
         {
             Orientation = Orientation.Horizontal,
+            Spacing = 8,
             Margin = new Thickness(16, 0, 16, 10),
-            Children = { _chip },
+            Children = { _chip, _whoChip },
         };
 
         _list = new StackPanel { Margin = new Thickness(0, 4, 0, 6) };
@@ -245,9 +258,34 @@ internal sealed class QuickAddWindow : Window
     private void Reparse()
     {
         string text = _input.Text ?? "";
-        _parse = string.IsNullOrWhiteSpace(text) ? null : DueParser.Parse(text, DateTime.Now, CultureInfo.CurrentCulture);
+        _entry = string.IsNullOrWhiteSpace(text) ? null : TaskEntry.Parse(text, KnownPeople(), DateTime.Now, CultureInfo.CurrentCulture);
+        _parse = _entry is null ? null : new DueParse(_entry.Title, _entry.Due, null);
+        UpdateWho();
         if (string.IsNullOrWhiteSpace(text)) { _dueOverridden = false; _overrideDue = null; }
         UpdateChip();
+    }
+
+    // Who "Name:" can name: everyone with a task, and everyone who's been at a meeting.
+    private List<string> KnownPeople() =>
+        TaskViews.People(_shell.Store.All).Concat(_shell.Meetings.KnownAttendees()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    private void UpdateWho()
+    {
+        _whoContent.Children.Clear();
+        bool show = _entry is { } e && (e.Owners.Count > 0 || e.FollowUp is not null);
+        _whoChip.IsVisible = show;
+        if (!show) return;
+        ParsedEntry entry = _entry!;
+        _whoContent.Children.Add(Ui.ChatHeads(entry.Owners, 16));
+        var words = new List<string>();
+        if (entry.Owners.Count > 0) words.Add($"For {TaskViews.OwnersText(entry.Owners)}");
+        if (entry.FollowUp is { } f)
+        {
+            string when = DueFormat.Due(f.Date, f.Time, DateOnly.FromDateTime(DateTime.Now), CultureInfo.CurrentCulture);
+            if (when.StartsWith("Today") || when.StartsWith("Tomorrow")) when = char.ToLowerInvariant(when[0]) + when[1..]; // as the date chip does
+            words.Add($"{(entry.Owners.Count > 0 ? "nudge" : "follow up")} {when}");
+        }
+        _whoContent.Children.Add(new TextBlock { Text = string.Join(" · ", words), FontSize = 12.5, Foreground = Brush(ThemeTokens.TextPrimary), VerticalAlignment = VerticalAlignment.Center });
     }
 
     private ParsedDue? EffectiveDue => _dueOverridden ? _overrideDue : _parse?.Due;
@@ -344,7 +382,7 @@ internal sealed class QuickAddWindow : Window
         DateOnly today = DateOnly.FromDateTime(now);
         string? selectedId = _selected >= 0 && _selected < _rows.Count ? _rows[_selected].Item.Id : null;
 
-        _rows = TaskViews.Grouped(_shell.Store.All, now, s.DefaultReminderMinutes, s.AllDayReminderTime);
+        _rows = TaskViews.Grouped(_shell.Store.All.Where(TaskViews.IsMine), now, s.DefaultReminderMinutes, s.AllDayReminderTime);
         _list.Children.Clear();
         _rowViews.Clear();
 
@@ -377,7 +415,7 @@ internal sealed class QuickAddWindow : Window
         _selected = focusId is null ? -1 : _rows.FindIndex(r => r.Item.Id == focusId);
         PaintSelection();
 
-        BucketCounts c = TodoBuckets.Count(_shell.Store.All, now, s.DefaultReminderMinutes, s.AllDayReminderTime);
+        BucketCounts c = TodoBuckets.Count(_shell.Store.All.Where(TaskViews.IsMine), now, s.DefaultReminderMinutes, s.AllDayReminderTime);
         _counts.Text = c.Total == 0 ? "" : $"{c.Overdue} overdue · {c.Upcoming} coming up · {c.Other} later";
     }
 
@@ -519,7 +557,8 @@ internal sealed class QuickAddWindow : Window
             if (!_dueOverridden) due = null;
         }
 
-        TodoItem item = _shell.Store.Add(title, due?.Date, due?.Time);
+        TodoItem item = _shell.Store.Add(title, due?.Date, due?.Time, owners: _entry?.Owners,
+            followUpDate: _entry?.FollowUp?.Date, followUpTime: _entry?.FollowUp?.Time);
         _justAdded = item.Id;
         _input.Text = "";
         _dueOverridden = false;

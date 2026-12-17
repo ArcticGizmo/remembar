@@ -7,16 +7,17 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Remembar.App.Services;
 using Remembar.Navigation;
+using Remembar.Todos;
 
 namespace Remembar.App.Views;
 
 /// <summary>
-/// The Remembar window: a slim title bar (back and forward, the Tasks, Kanban, Calendar and Notes tabs, then search,
-/// "+ New task" (or "+ New note" on Notes) and the gear for Settings at the right, ochre's layout) over the active view.
+/// The Remembar window: a slim title bar (back and forward, the Tasks, Kanban, Calendar, Meetings and Notes tabs, then
+/// search, "+ New task" (or "+ New meeting" on Meetings, "+ New note" on Notes) and the gear for Settings at the right, ochre's layout) over the active view.
 /// A task opens full view over whichever tab you were on. Back and forward walk the places you've been, as a browser does, and pages slide to show which way you
 /// went. One window per virtual desktop (see <see cref="MainWindowHost"/>), every instance sharing the one store.
 /// </summary>
-/// <remarks>Keys: Ctrl+N new task (a new note on Notes), Ctrl+F search, Ctrl+, settings, Alt+Left / Alt+Right (and the mouse's back and
+/// <remarks>Keys: Ctrl+N new task (a new meeting on Meetings, a new note on Notes), Ctrl+F search, Ctrl+, settings, Alt+Left / Alt+Right (and the mouse's back and
 /// forward buttons) back and forward, Esc from a task back to its tab (or clears search).</remarks>
 internal sealed class MainWindow : Window
 {
@@ -32,6 +33,7 @@ internal sealed class MainWindow : Window
     private readonly TasksView _tasks;
     private readonly KanbanView _board;
     private readonly CalendarView _calendar;
+    private readonly MeetingsView _meetings;
     private readonly NotesView _notes;
     private readonly TextBlock _newLabel;
     private readonly Button _newButton;
@@ -63,9 +65,11 @@ internal sealed class MainWindow : Window
         _view.PageTransition = Animate ? new SlideFade() : null;
         _view.ClipToBounds = true; // a sliding page stays inside the window
 
-        _tasks = new TasksView(shell, OpenTask);
+        _tasks = new TasksView(shell, OpenTask, id => OpenMeeting(id));
         _board = new KanbanView(shell, OpenTask);
-        _calendar = new CalendarView(shell, OpenTask, day => NewTask((day, CalendarNewTaskTime)));
+        _calendar = new CalendarView(shell, OpenTask, day => NewTask((day, CalendarNewTaskTime)), OpenMeeting);
+        _meetings = new MeetingsView(shell, OpenTask);
+        _tasks.WhoChanged += _board.SetWho; // the board shows whose tasks the list does
         _notes = new NotesView(shell);
         _taskCount = new TextBlock { FontSize = 12, Foreground = Ui.Brush(ThemeTokens.TextMuted), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
 
@@ -87,7 +91,7 @@ internal sealed class MainWindow : Window
             Spacing = 4,
             Margin = new Thickness(10, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { Tab(MainPage.Tasks, "Tasks", _taskCount), Tab(MainPage.Kanban, "Kanban"), Tab(MainPage.Calendar, "Calendar"), Tab(MainPage.Notes, "Notes") },
+            Children = { Tab(MainPage.Tasks, "Tasks", _taskCount), Tab(MainPage.Kanban, "Kanban"), Tab(MainPage.Calendar, "Calendar"), Tab(MainPage.Meetings, "Meetings"), Tab(MainPage.Notes, "Notes") },
         };
 
         _searchIcon = Ui.Icon(Icons.Search, 14);
@@ -165,10 +169,12 @@ internal sealed class MainWindow : Window
         Closed += (_, _) =>
         {
             _notes.Leave(); // saves what's typed
+            _meetings.Leave();
             _shell.Store.Changed -= OnStoreChanged;
             _tasks.Detach();
             _board.Detach();
             _calendar.Detach();
+            _meetings.Detach();
             _notes.Detach();
         };
         UpdateCount();
@@ -212,10 +218,26 @@ internal sealed class MainWindow : Window
         _notes.NewNote();
     });
 
-    // The title bar's accent button and Ctrl+N: a note on Notes, a task anywhere else.
+    /// <summary>Opens Meetings with a new meeting, starting now, the cursor in its title.</summary>
+    public void NewMeeting() => Guard(() =>
+    {
+        Visit(new Place(MainPage.Meetings));
+        _meetings.NewMeeting();
+    });
+
+    /// <summary>Opens Meetings at <paramref name="id"/> (a meeting on the calendar, or a task's link to its meeting).</summary>
+    public void OpenMeeting(string id) => Guard(() =>
+    {
+        if (_shell.Meetings.Get(id) is null) return;
+        Visit(new Place(MainPage.Meetings));
+        _meetings.Open(id);
+    });
+
+    // The title bar's accent button and Ctrl+N: a meeting on Meetings, a note on Notes, a task anywhere else.
     private void NewItem()
     {
         if (_current == MainPage.Notes && _editor is null) NewNote();
+        else if (_current == MainPage.Meetings && _editor is null) NewMeeting();
         else NewTask();
     }
 
@@ -278,7 +300,7 @@ internal sealed class MainWindow : Window
         string? leaving = _editor?.ItemId;
         if (place.ItemId is { } id && _shell.Store.Get(id) is { } item)
         {
-            var editor = new ItemEditor(_shell, item, _ => Visit(new Place(place.Page), forward: false), Label(place.Page));
+            var editor = new ItemEditor(_shell, item, _ => Visit(new Place(place.Page), forward: false), Label(place.Page), openMeeting: OpenMeeting);
             Show(place.Page, editor, forward);
             return;
         }
@@ -286,6 +308,7 @@ internal sealed class MainWindow : Window
         {
             MainPage.Kanban => _board,
             MainPage.Calendar => _calendar,
+            MainPage.Meetings => _meetings,
             MainPage.Notes => _notes,
             // Settings is rebuilt on each visit, so it shows the current settings (another window may have changed them).
             MainPage.Settings => new SettingsPage(_shell),
@@ -298,15 +321,16 @@ internal sealed class MainWindow : Window
     {
         _editor = content as ItemEditor;
         if (_view.Content == _notes && content != _notes) _notes.Leave(); // saves the open note, lets a blank one go
+        if (_view.Content == _meetings && content != _meetings) _meetings.Leave(); // likewise the open meeting
         if (tab != _current)
         {
             _current = tab;
             foreach ((MainPage p, Border t) in _tabs) PaintTab(t, p == tab);
             _gear.Background = tab == MainPage.Settings ? Ui.Brush(ThemeTokens.NavItemActiveBg) : Brushes.Transparent;
-            bool notes = tab == MainPage.Notes;
-            _search.PlaceholderText = notes ? "Search notes (Ctrl+F)" : "Search tasks (Ctrl+F)";
-            _newLabel.Text = notes ? "New note" : "New task";
-            ToolTip.SetTip(_newButton, notes ? "New note (Ctrl+N)" : "New task (Ctrl+N)");
+            string kind = tab switch { MainPage.Notes => "note", MainPage.Meetings => "meeting", _ => "task" };
+            _search.PlaceholderText = $"Search {kind}s (Ctrl+F)";
+            _newLabel.Text = $"New {kind}";
+            ToolTip.SetTip(_newButton, $"New {kind} (Ctrl+N)");
         }
         _view.IsTransitionReversed = !forward;
         _view.Content = content;
@@ -321,6 +345,7 @@ internal sealed class MainWindow : Window
     {
         MainPage.Kanban => "Kanban",
         MainPage.Calendar => "Calendar",
+        MainPage.Meetings => "Meetings",
         MainPage.Notes => "Notes",
         _ => "Tasks",
     };
@@ -368,6 +393,9 @@ internal sealed class MainWindow : Window
     /// <summary>Headless render only.</summary>
     internal NotesView Notes => _notes;
 
+    /// <summary>Headless render only.</summary>
+    internal MeetingsView Meetings => _meetings;
+
     /// <summary>Headless render only: the open task, if any.</summary>
     internal ItemEditor? Editor => _editor;
 
@@ -393,6 +421,7 @@ internal sealed class MainWindow : Window
         _tasks.SetQuery(q);
         _board.SetQuery(q);
         _calendar.SetQuery(q);
+        _meetings.SetQuery(q);
         _notes.SetQuery(q);
         // Searching from inside a task returns to its tab to show results, unless that would drop an unsaved edit.
         if (_editor is { HasPendingEdits: false }) Visit(new Place(_current));
@@ -422,14 +451,16 @@ internal sealed class MainWindow : Window
         {
             if (_editor is not null) { _editor.HandleEscape(); e.Handled = true; }
             else if (_current == MainPage.Notes && _notes.HandleEscape()) e.Handled = true;
+            else if (_current == MainPage.Meetings && _meetings.HandleEscape()) e.Handled = true;
             else if (!string.IsNullOrEmpty(_search.Text)) { _search.Text = ""; e.Handled = true; }
         }
     }
 
     private void UpdateCount()
     {
-        int outstanding = _shell.Store.All.Count(t => !t.Completed);
+        int outstanding = _shell.Store.All.Count(t => !t.Completed && TaskViews.IsMine(t));
         _taskCount.Text = outstanding == 0 ? "" : outstanding.ToString();
+
     }
 
     private Border Tab(MainPage page, string label, Control? trailing = null)

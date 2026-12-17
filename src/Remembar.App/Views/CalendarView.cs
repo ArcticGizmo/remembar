@@ -6,13 +6,15 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Remembar.App.Services;
+using Remembar.Meetings;
 using Remembar.Parsing;
 using Remembar.Todos;
 
 namespace Remembar.App.Views;
 
 /// <summary>
-/// The Calendar tab: a month of tasks on their due dates. Each day holds as many tasks as fit, as chips (a timed one
+/// The Calendar tab: a month of tasks on their due dates, and meetings on their days (a chip with the meeting icon;
+/// clicking one opens it on the Meetings tab). Each day holds as many tasks as fit, as chips (a timed one
 /// leads with its time), edged in its bucket's colour; when there are more, "+N more" beside the day's number lists
 /// them all. Clicking a task opens it
 /// over the calendar; double-clicking a day starts a new task due that day at 9am. The month moves with the arrows (or Page Up / Page Down) and "Today" comes back. Done tasks stay
@@ -30,6 +32,7 @@ internal sealed class CalendarView : DockPanel
     private readonly IAppShell _shell;
     private readonly Action<string> _open;
     private readonly Action<DateOnly> _newOn;
+    private readonly Action<string> _openMeeting;
     private readonly TextBlock _monthLabel;
     private readonly Button _today;
     private readonly Grid _weekdays = new();
@@ -38,11 +41,12 @@ internal sealed class CalendarView : DockPanel
     private string _query = "";
     private int _fit = 3;              // chips a day has room for, from the grid's height
 
-    public CalendarView(IAppShell shell, Action<string> open, Action<DateOnly> newOn)
+    public CalendarView(IAppShell shell, Action<string> open, Action<DateOnly> newOn, Action<string> openMeeting)
     {
         _shell = shell;
         _open = open;
         _newOn = newOn;
+        _openMeeting = openMeeting;
         Margin = new Thickness(16, 10, 16, 12);
         DateOnly today = DateOnly.FromDateTime(DateTime.Now);
         _month = new DateOnly(today.Year, today.Month, 1);
@@ -110,6 +114,7 @@ internal sealed class CalendarView : DockPanel
         });
 
         _shell.Store.Changed += Rebuild;
+        _shell.Meetings.Changed += Rebuild;
         _shell.SettingsChanged += Rebuild;
         Rebuild();
     }
@@ -117,10 +122,12 @@ internal sealed class CalendarView : DockPanel
     public void Detach()
     {
         _shell.Store.Changed -= Rebuild;
+        _shell.Meetings.Changed -= Rebuild;
         _shell.SettingsChanged -= Rebuild;
     }
 
-    /// <summary>Shows only the tasks matching every word (title, notes, flag reasons).</summary>
+    /// <summary>Shows only the tasks matching every word (title, notes, flag reasons), and the meetings (title, people,
+    /// minutes).</summary>
     public void SetQuery(string query)
     {
         _query = query.Trim();
@@ -168,8 +175,9 @@ internal sealed class CalendarView : DockPanel
         _today.IsEnabled = !thisMonth;
 
         IReadOnlyList<DateOnly> days = CalendarMonth.GridDays(_month.Year, _month.Month, culture.DateTimeFormat.FirstDayOfWeek);
-        Dictionary<DateOnly, List<TodoItem>> byDay = CalendarMonth.ByDay(
-            _shell.Store.All.Where(t => TaskViews.Matches(t, _query)), days[0], days[^1], includeDone: true);
+        Dictionary<DateOnly, List<CalendarEntry>> byDay = CalendarMonth.Entries(
+            _shell.Store.All.Where(t => TaskViews.Matches(t, _query)), _shell.Meetings.All.Where(m => MeetingText.Matches(m, _query)),
+            days[0], days[^1], includeDone: true);
 
         int weeks = days.Count / 7;
         _grid.Children.Clear();
@@ -180,7 +188,7 @@ internal sealed class CalendarView : DockPanel
         for (int i = 0; i < days.Count; i++)
         {
             DateOnly day = days[i];
-            List<TodoItem> tasks = byDay.TryGetValue(day, out var list) ? list : [];
+            List<CalendarEntry> tasks = byDay.TryGetValue(day, out var list) ? list : [];
             Border cell = Cell(day, tasks, today, now, inMonth: day.Month == _month.Month, s.DefaultReminderMinutes, s.AllDayReminderTime);
             Grid.SetRow(cell, i / 7);
             Grid.SetColumn(cell, i % 7);
@@ -188,7 +196,7 @@ internal sealed class CalendarView : DockPanel
         }
     }
 
-    private Border Cell(DateOnly day, List<TodoItem> tasks, DateOnly today, DateTime now, bool inMonth,
+    private Border Cell(DateOnly day, List<CalendarEntry> tasks, DateOnly today, DateTime now, bool inMonth,
         IReadOnlyList<int> defaultReminders, TimeOnly allDayTime)
     {
         bool isToday = day == today;
@@ -225,7 +233,7 @@ internal sealed class CalendarView : DockPanel
             header.Children.Insert(0, more);
         }
         var stack = new StackPanel { Spacing = 2, Children = { header } };
-        foreach (TodoItem t in tasks.Take(shown)) stack.Children.Add(Chip(t, today, now, defaultReminders, allDayTime));
+        foreach (CalendarEntry t in tasks.Take(shown)) stack.Children.Add(Chip(t, today, now, defaultReminders, allDayTime));
 
         var cell = new Border
         {
@@ -249,6 +257,54 @@ internal sealed class CalendarView : DockPanel
         return cell;
     }
 
+    private Border Chip(CalendarEntry entry, DateOnly today, DateTime now, IReadOnlyList<int> defaultReminders, TimeOnly allDayTime) =>
+        entry.Task is { } task ? Chip(task, today, now, defaultReminders, allDayTime) : MeetingChip(entry.Meeting!, today);
+
+    // A meeting: the accent's wash with the meeting icon, so it reads as something you go to rather than something to do.
+    private Border MeetingChip(Meeting meeting, DateOnly today)
+    {
+        var text = new TextBlock
+        {
+            FontSize = 12,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Foreground = Ui.Brush(ThemeTokens.TextPrimary),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        if (meeting.Time is { } time)
+            text.Inlines!.Add(new Avalonia.Controls.Documents.Run(DueFormat.CompactTime(time, CultureInfo.CurrentCulture) + " ")
+            {
+                Foreground = Ui.Brush(ThemeTokens.TextMuted),
+            });
+        text.Inlines!.Add(new Avalonia.Controls.Documents.Run(MeetingText.Title(meeting)));
+        PathIcon icon = Ui.Icon(Icons.Meeting, 12, ThemeTokens.Accent);
+        icon.Margin = new Thickness(0, 0, 5, 0);
+        var content = new DockPanel { Children = { icon, text } };
+        DockPanel.SetDock(icon, Dock.Left);
+
+        var chip = new Border
+        {
+            Height = ChipHeight - 2,
+            Padding = new Thickness(5, 0, 4, 0),
+            CornerRadius = new CornerRadius(4),
+            Background = Ui.Brush(ThemeTokens.AccentMuted),
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Child = content,
+        };
+        string tip = $"{MeetingText.Title(meeting)}\n{DueFormat.Due(meeting.Date, meeting.Time, today, CultureInfo.CurrentCulture)}";
+        if (MeetingText.People(meeting.Attendees) is { Length: > 0 } people) tip += "\nWith " + people;
+        ToolTip.SetTip(chip, tip);
+        chip.PointerEntered += (_, _) => chip.Opacity = 0.85;
+        chip.PointerExited += (_, _) => chip.Opacity = 1;
+        chip.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(chip).Properties.IsLeftButtonPressed) return;
+            e.Handled = true;
+            _openMeeting(meeting.Id);
+        };
+        chip.DoubleTapped += (_, e) => e.Handled = true; // a meeting, not its day
+        return chip;
+    }
+
     private Border Chip(TodoItem item, DateOnly today, DateTime now, IReadOnlyList<int> defaultReminders, TimeOnly allDayTime)
     {
         bool done = item.Completed;
@@ -267,6 +323,8 @@ internal sealed class CalendarView : DockPanel
             {
                 Foreground = Ui.Brush(ThemeTokens.TextMuted),
             });
+        if (!TaskViews.IsMine(item)) // someone else's: whose, before what
+            text.Inlines!.Add(new Avalonia.Controls.Documents.Run(TaskViews.OwnersText(item.Owners) + ": ") { Foreground = Ui.Brush(ThemeTokens.TextMuted) });
         text.Inlines!.Add(new Avalonia.Controls.Documents.Run(item.Title));
 
         var chip = new Border
@@ -296,7 +354,7 @@ internal sealed class CalendarView : DockPanel
     }
 
     // "+3 more": the whole day in a flyout, each task as clickable as on the grid.
-    private Control More(DateOnly day, List<TodoItem> tasks, DateOnly today, DateTime now,
+    private Control More(DateOnly day, List<CalendarEntry> tasks, DateOnly today, DateTime now,
         IReadOnlyList<int> defaultReminders, TimeOnly allDayTime, int hidden)
     {
         var more = new TextBlock
@@ -322,7 +380,7 @@ internal sealed class CalendarView : DockPanel
                 Margin = new Thickness(2, 0, 0, 6),
             });
             var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
-            foreach (TodoItem t in tasks)
+            foreach (CalendarEntry t in tasks)
             {
                 Border chip = Chip(t, today, now, defaultReminders, allDayTime);
                 // Tunnel, so the flyout is gone before the chip opens its task.

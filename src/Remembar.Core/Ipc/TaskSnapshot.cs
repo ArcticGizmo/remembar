@@ -79,6 +79,14 @@ public sealed class TaskLine
     /// <summary>A one-off reminder is due then (UTC).</summary>
     public DateTime? SnoozedUntil { get; set; }
 
+    /// <summary>Who it's assigned to ("Me" among them when it's shared with you); left out when it's only yours.</summary>
+    public List<string>? Owners { get; set; }
+
+    /// <summary>When to follow it up (local); left out when there's no follow-up.</summary>
+    public DateOnly? FollowUp { get; set; }
+
+    public TimeOnly? FollowUpTime { get; set; }
+
     public DateTime Created { get; set; }
     public DateTime? Completed { get; set; }
 }
@@ -220,6 +228,9 @@ public static class TaskSnapshots
             RevisitDue = !item.Completed && TaskViews.RevisitDue(fl, today),
         }).ToList(),
         SnoozedUntil = item.SnoozedUntilUtc,
+        Owners = item.Owners.Count == 0 ? null : [.. item.Owners],
+        FollowUp = item.FollowUpDate,
+        FollowUpTime = item.FollowUpTime,
         Created = item.CreatedUtc,
         Completed = item.Completed ? item.CompletedUtc : null,
     };
